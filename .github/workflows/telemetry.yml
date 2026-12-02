@@ -1,0 +1,79 @@
+name: Telemetry Sampler
+
+on:
+  schedule:
+    # Staggered 2-hour schedule (override minute per shard: 07, 23, 39, 53)
+    - cron: '07 */2 * * *'
+  workflow_dispatch:
+    inputs:
+      partition_id:
+        description: 'Partition ID (1-4)'
+        required: false
+        default: '1'
+      time_window:
+        description: 'Time window (now 4-H, now 1-d, now 7-d)'
+        required: false
+        default: 'now 1-d'
+      geos:
+        description: 'Comma-separated geos (GLOBAL,US,IN,GB,KR)'
+        required: false
+        default: 'GLOBAL,US,IN'
+      gprops:
+        description: 'Comma-separated properties (youtube,web)'
+        required: false
+        default: 'youtube,web'
+      debug_mode:
+        description: 'Save sanitized debug artifact'
+        type: boolean
+        required: false
+        default: false
+
+concurrency:
+  group: telemetry-sampler-${{ github.repository }}
+  cancel-in-progress: true
+
+jobs:
+  sample:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Install Dependencies
+        run: |
+          npm install --omit=dev --silent --no-audit --no-fund
+          if [ ! -f /usr/bin/google-chrome ]; then
+            npx playwright install chromium
+          fi
+
+      - name: Run Telemetry Sampler
+        env:
+          WP_ENDPOINT: ${{ secrets.WP_ENDPOINT }}
+          INGEST_KEY: ${{ secrets.INGEST_KEY }}
+          PARTITION_ID: ${{ inputs.partition_id || '1' }}
+          TOTAL_PARTITIONS: '4'
+          TIME_WINDOW: ${{ inputs.time_window || 'now 1-d' }}
+          GEOS: ${{ inputs.geos || 'GLOBAL,US,IN' }}
+          GPROPS: ${{ inputs.gprops || 'youtube,web' }}
+          RUNNER_KEY: ${{ github.event.repository.name || 'swarm-worker' }}
+          DEBUG_MODE: ${{ inputs.debug_mode && '1' || '0' }}
+          CHROME_PATH: '/usr/bin/google-chrome'
+        run: node src/sampler.js
+
+      - name: Upload Sanitized Debug Report
+        if: failure() || inputs.debug_mode == true
+        uses: actions/upload-artifact@v4
+        with:
+          name: telemetry-debug-${{ github.run_id }}
+          path: debug_artifacts/
+          retention-days: 3
+          if-no-files-found: ignore

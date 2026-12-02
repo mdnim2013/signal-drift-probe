@@ -1,0 +1,12 @@
+{
+  "name": "signal-drift-probe",
+  "version": "1.0.0",
+  "description": "Automated public search-interest telemetry and entity velocity sampler.",
+  "type": "module",
+  "scripts": {
+    "start": "node src/sampler.js"
+  },
+  "dependencies": {
+    "playwright": "^1.50.0"
+  }
+}
