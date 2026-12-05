@@ -35,7 +35,7 @@ concurrency:
 jobs:
   sample:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 6
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -54,6 +54,14 @@ jobs:
           if [ ! -f /usr/bin/google-chrome ]; then
             npx playwright install chromium
           fi
+
+      - name: Restore Entity Cache
+        uses: actions/cache@v4
+        with:
+          path: .cache
+          key: entity-cache-${{ github.repository }}-${{ hashFiles('package-lock.json') }}
+          restore-keys: |
+            entity-cache-${{ github.repository }}-
 
       - name: Run Telemetry Sampler
         env:

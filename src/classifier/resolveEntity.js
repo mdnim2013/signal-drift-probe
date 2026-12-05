@@ -1,0 +1,296 @@
+import { NOISE_BLOCKLIST, OTT_NETWORKS, WRAPPER_PATTERNS } from './sources.js';
+import { getCachedEntity, setCachedEntity } from './cache.js';
+
+const UA = 'TelemetryProbe/1.0 (+https://example.org)';
+
+function normText(s) {
+  return String(s || '')
+    .toLowerCase()
+    .replace(/['’`:!?.,()[\]{}]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+export function normalizeAndExtractHints(rawQuery, breakdownTerms = []) {
+  const raw = String(rawQuery || '').trim();
+  const context = `${raw} ${(breakdownTerms || []).join(' ')}`;
+
+  if (!raw || NOISE_BLOCKLIST.test(raw)) {
+    return { rejected: true, rejectReason: 'blocklist' };
+  }
+
+  let hintType = null;
+  if (/\b(season|episode|series|show|drama|netflix series|web series)\b/i.test(context)) {
+    hintType = 'tv';
+  } else if (/\b(movie|film|box office)\b/i.test(context)) {
+    hintType = 'movie';
+  }
+
+  const hintOtt = OTT_NETWORKS.some((n) => context.toLowerCase().includes(n.toLowerCase()));
+  const yearMatch = context.match(/\b(202[0-9])\b/);
+  const yearHint = yearMatch ? parseInt(yearMatch[1], 10) : null;
+
+  let clean = raw;
+  for (const pat of WRAPPER_PATTERNS) {
+    clean = clean.replace(pat, ' ');
+  }
+  clean = clean.replace(/[-–—:|]+/g, ' ').replace(/\s+/g, ' ').trim().toLowerCase();
+
+  if (clean.length < 2) {
+    return { rejected: true, rejectReason: 'too_short' };
+  }
+
+  return {
+    rejected: false,
+    cleanTitle: clean,
+    hintType,
+    hintOtt,
+    yearHint,
+    contextLower: context.toLowerCase(),
+  };
+}
+
+async function fetchJson(url) {
+  try {
+    const res = await fetch(url, {
+      headers: { 'User-Agent': UA, Accept: 'application/json' },
+    });
+    if (!res.ok) return null;
+    return await res.json();
+  } catch {
+    return null;
+  }
+}
+
+async function queryTvmazeSearch(title) {
+  const [list, single] = await Promise.all([
+    fetchJson(`https://api.tvmaze.com/search/shows?q=${encodeURIComponent(title)}`),
+    fetchJson(`https://api.tvmaze.com/singlesearch/shows?q=${encodeURIComponent(title)}`),
+  ]);
+  const shows = Array.isArray(list) ? list.map((x) => x.show).filter(Boolean) : [];
+  if (single && single.id && !shows.some((s) => s.id === single.id)) {
+    shows.unshift(single);
+  }
+  return shows;
+}
+
+async function queryWikipediaSummary(title) {
+  const slug = title.split(' ').map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join('_');
+  const data = await fetchJson(`https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(slug)}`);
+  if (data && data.title && data.type !== 'https://mediawiki.org/wiki/HyperSwitch/errors/not_found') {
+    return data;
+  }
+  return null;
+}
+
+async function queryWikidata(title) {
+  const data = await fetchJson(
+    `https://www.wikidata.org/w/api.php?action=wbsearchentities&format=json&language=en&limit=4&search=${encodeURIComponent(title)}`
+  );
+  return Array.isArray(data?.search) ? data.search : [];
+}
+
+async function queryWikidataEntityP31(qid) {
+  if (!qid) return [];
+  const data = await fetchJson(
+    `https://www.wikidata.org/w/api.php?action=wbgetentities&ids=${encodeURIComponent(qid)}&props=claims&format=json`
+  );
+  const claims = data?.entities?.[qid]?.claims?.P31 || [];
+  return claims.map((c) => c?.mainsnak?.datavalue?.value?.id).filter(Boolean);
+}
+
+function stripHtml(s) {
+  return String(s || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+}
+
+function scoreTvmazeShow(show, hints) {
+  const nowYear = new Date().getFullYear();
+  let score = 0;
+  const yr = show.premiered ? parseInt(show.premiered.slice(0, 4), 10) : 0;
+  if (yr && Math.abs(yr - nowYear) <= 2) score += 40;
+  if (hints.yearHint && yr === hints.yearHint) score += 25;
+  if (hints.hintType === 'tv') score += 25;
+  if (normText(show.name) === normText(hints.cleanTitle)) score += 20;
+  const net = (show.webChannel?.name || show.network?.name || '').toLowerCase();
+  const sum = stripHtml(show.summary || '').toLowerCase();
+  for (const w of hints.contextLower.split(/\s+/)) {
+    if (w.length >= 4 && (net.includes(w) || sum.includes(w))) {
+      score += 5;
+    }
+  }
+  if (show.image?.original || show.image?.medium) score += 5;
+  return score;
+}
+
+export async function resolveEntity(signal) {
+  const rawQuery = signal.rawQuery || signal.term || '';
+  const breakdownTerms = Array.isArray(signal.breakdownTerms) ? signal.breakdownTerms : [];
+  const hints = normalizeAndExtractHints(rawQuery, breakdownTerms);
+
+  if (hints.rejected) {
+    return { status: 'REJECT', rejectReason: hints.rejectReason };
+  }
+
+  const cacheKey = `${hints.cleanTitle}|${hints.hintType || ''}|${hints.hintOtt ? '1' : '0'}|${hints.yearHint || ''}`;
+  const cached = getCachedEntity(cacheKey);
+  if (cached) return cached;
+
+  // Query 100% commercial-safe APIs: TVmaze (CC BY-SA 4.0), Wikidata (CC0), Wikipedia (CC BY-SA 4.0)
+  const [tvmazeShows, wiki, wdResults] = await Promise.all([
+    hints.hintType === 'movie' ? Promise.resolve([]) : queryTvmazeSearch(hints.cleanTitle),
+    queryWikipediaSummary(hints.cleanTitle),
+    queryWikidata(hints.cleanTitle),
+  ]);
+
+  const titleMatches = (name) => {
+    const a = normText(name).replace(/^(the|a|an)\s+/, '');
+    const b = hints.cleanTitle.replace(/^(the|a|an)\s+/, '');
+    return a === b || a.includes(b) || b.includes(a);
+  };
+  const rankedShows = [...tvmazeShows]
+    .filter((s) => titleMatches(s.name))
+    .sort((a, b) => scoreTvmazeShow(b, hints) - scoreTvmazeShow(a, hints));
+  const bestShow = rankedShows[0] || null;
+  const showNameMatches = Boolean(bestShow);
+
+  const wikiDesc = `${wiki?.description || ''} ${wiki?.extract || ''}`;
+  const wdTop = wdResults[0] || null;
+  const wdTopDesc = String(wdTop?.description || '');
+
+  // Check Wikidata P31 for top hit if ambiguous
+  const p31List = (!showNameMatches && wdTop?.id) ? await queryWikidataEntityP31(wdTop.id) : [];
+
+  let result = null;
+
+  // 1. Person / Musician / Video Game / Non-video rejection (Wikidata CC0 + Wikipedia)
+  const isPersonWd = p31List.includes('Q5') || /\b(actor|actress|singer|rapper|musician|record producer|songwriter|politician|footballer|cricketer|human)\b/i.test(wdTopDesc);
+  const isPersonWiki = /\b(actor|actress|singer|rapper|musician|politician|footballer|cricketer|youtuber)\b/i.test(wiki?.description || '');
+  const isGameWd = p31List.includes('Q7889') || /\b(video game|action-adventure game)\b/i.test(wdTopDesc);
+  const isFilmWd = p31List.includes('Q11424') || wdResults.some((x) => /\b(film|movie)\b/i.test(x.description || '')) || /\b(film|movie)\b/i.test(wiki?.description || '');
+  const isSeriesWd = p31List.includes('Q5398426') || wdResults.some((x) => /\b(television series|web series|drama series)\b/i.test(x.description || '')) || /\b(television series|web series)\b/i.test(wiki?.description || '');
+
+  if ((isPersonWd || isPersonWiki) && !isFilmWd && !isSeriesWd && (!showNameMatches || hints.hintType === null)) {
+    result = { status: 'REJECT', rejectReason: 'person' };
+  } else if (isGameWd && !isFilmWd && !isSeriesWd && !showNameMatches) {
+    result = { status: 'REJECT', rejectReason: 'video_game' };
+  }
+
+  // 2. K-Drama detection (Wikipedia + TVmaze CC BY-SA 4.0)
+  if (!result) {
+    const isKoreanWiki = /south korean/i.test(wikiDesc) && /\b(television series|web series|drama)\b/i.test(wikiDesc) && !/\banimated\b/i.test(wiki?.description || '');
+    const isKoreanTvmaze = showNameMatches && bestShow && (
+      bestShow.language === 'Korean'
+      || bestShow.network?.country?.code === 'KR'
+      || bestShow.webChannel?.country?.code === 'KR'
+    ) && !['Talk Show', 'Reality', 'Game Show'].includes(bestShow.type);
+
+    if (isKoreanWiki || isKoreanTvmaze) {
+      const net = bestShow?.webChannel?.name || bestShow?.network?.name || (hints.hintOtt ? 'Netflix' : 'Viki');
+      const overview = stripHtml(bestShow?.summary || wiki?.extract || '');
+      const poster = bestShow?.image?.original || bestShow?.image?.medium || null;
+      result = {
+        status: 'MATCH',
+        canonicalId: bestShow ? `tvmaze:${bestShow.id}` : `wikidata:${wdTop?.id || normText(wiki.title).replace(/\s+/g, '-')}`,
+        category: 'k-drama',
+        title: bestShow?.name || wiki?.title || hints.cleanTitle,
+        originalLanguage: 'ko',
+        originCountries: ['KR'],
+        releaseDate: bestShow?.premiered || (hints.yearHint ? String(hints.yearHint) : ''),
+        posterUrl: poster,
+        overview,
+        networks: net ? [net] : [],
+        hasRichMetadata: Boolean(poster && overview.length >= 60),
+      };
+    }
+  }
+
+  // 3. Anime detection via TVmaze (CC BY-SA 4.0: type=Animation + Japanese/Anime genre)
+  if (!result && showNameMatches && bestShow) {
+    const genres = Array.isArray(bestShow.genres) ? bestShow.genres : [];
+    const isAnime = genres.includes('Anime')
+      || (bestShow.type === 'Animation' && (bestShow.language === 'Japanese' || bestShow.network?.country?.code === 'JP'));
+    if (isAnime) {
+      const poster = bestShow.image?.original || bestShow.image?.medium || null;
+      const overview = stripHtml(bestShow.summary || '');
+      const net = bestShow.webChannel?.name || bestShow.network?.name || 'Crunchyroll';
+      result = {
+        status: 'MATCH',
+        canonicalId: `tvmaze:${bestShow.id}`,
+        category: 'anime',
+        title: bestShow.name,
+        originalLanguage: 'ja',
+        originCountries: ['JP'],
+        releaseDate: bestShow.premiered || '',
+        posterUrl: poster,
+        overview,
+        networks: [net],
+        hasRichMetadata: Boolean(poster && overview.length >= 60),
+      };
+    }
+  }
+
+  // 4. Web Series vs TV Series via TVmaze (CC BY-SA 4.0) + Wikipedia/Wikidata fallback
+  if (!result && hints.hintType !== 'movie' && (showNameMatches || isSeriesWd)) {
+    if (showNameMatches && bestShow) {
+      const hasWebChannel = Boolean(bestShow.webChannel?.name);
+      const netName = bestShow.webChannel?.name || bestShow.network?.name || '';
+      const isOtt = hasWebChannel || hints.hintOtt || OTT_NETWORKS.some((n) => netName.toLowerCase().includes(n.toLowerCase()));
+      const poster = bestShow.image?.original || bestShow.image?.medium || null;
+      const overview = stripHtml(bestShow.summary || '');
+      result = {
+        status: 'MATCH',
+        canonicalId: `tvmaze:${bestShow.id}`,
+        category: isOtt ? 'web-series' : 'tv-series',
+        title: bestShow.name,
+        originalLanguage: bestShow.language || 'en',
+        originCountries: [bestShow.network?.country?.code || bestShow.webChannel?.country?.code || 'US'].filter(Boolean),
+        releaseDate: bestShow.premiered || '',
+        posterUrl: poster,
+        overview,
+        networks: netName ? [netName] : (hints.hintOtt ? ['Netflix'] : []),
+        hasRichMetadata: Boolean(poster && overview.length >= 60),
+      };
+    } else if (isSeriesWd) {
+      result = {
+        status: 'MATCH',
+        canonicalId: `wikidata:${wdTop?.id || normText(hints.cleanTitle).replace(/\s+/g, '-')}`,
+        category: hints.hintOtt ? 'web-series' : 'tv-series',
+        title: wiki?.title || wdTop?.label || hints.cleanTitle,
+        originalLanguage: 'en',
+        originCountries: [],
+        releaseDate: hints.yearHint ? String(hints.yearHint) : '',
+        posterUrl: null,
+        overview: stripHtml(wiki?.extract || ''),
+        networks: hints.hintOtt ? ['Netflix'] : [],
+        hasRichMetadata: false,
+      };
+    }
+  }
+
+  // 5. Movie detection via Wikidata (CC0) + Wikipedia (CC BY-SA 4.0)
+  if (!result && (isFilmWd || hints.hintType === 'movie')) {
+    const filmHit = wdResults.find((x) => /\b(film|movie|franchise)\b/i.test(x.description || '')) || wdTop;
+    if (isFilmWd || filmHit) {
+      result = {
+        status: 'MATCH',
+        canonicalId: `wikidata:${filmHit?.id || normText(hints.cleanTitle).replace(/\s+/g, '-')}`,
+        category: 'movie',
+        title: wiki?.title || filmHit?.label || hints.cleanTitle,
+        originalLanguage: 'en',
+        originCountries: [],
+        releaseDate: hints.yearHint ? String(hints.yearHint) : '',
+        posterUrl: null,
+        overview: stripHtml(wiki?.extract || filmHit?.description || ''),
+        networks: ['Theatrical'],
+        hasRichMetadata: false,
+      };
+    }
+  }
+
+  if (!result) {
+    result = { status: 'REJECT', rejectReason: 'no_video_match' };
+  }
+
+  setCachedEntity(cacheKey, result);
+  return result;
+}

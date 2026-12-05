@@ -4,6 +4,11 @@ import { chromium } from 'playwright';
 import { loadConfig } from './config.js';
 import { createHygieneFilter } from './hygiene_filter.js';
 import { resolveTopicMid, stripXssi } from './entity_map.js';
+import { collectTrendingNow4h } from './collectors/trendingNow4h.js';
+import { collectExplore1h } from './collectors/explore1h.js';
+import { resolveEntity } from './classifier/resolveEntity.js';
+import { flushCache } from './classifier/cache.js';
+import { rankAndGroupEntities } from './scoring/ranker.js';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const jitter = (min = 1400, max = 2400) => sleep(min + Math.floor(Math.random() * (max - min)));
@@ -341,6 +346,26 @@ async function main() {
           }
         }
       }
+    }
+
+    // Entertainment Discovery Pass (1h plain terms + 4h 3-region partition per shard)
+    if (!abortedForRateLimit || process.argv.includes('--csv-dir')) {
+      const raw1h = await collectExplore1h(page, cfg, telemetry);
+      const raw4h = await collectTrendingNow4h(page, cfg, telemetry);
+      const rawEnt = [...raw1h, ...raw4h];
+      const resolved = [];
+      for (const rs of rawEnt) {
+        if (!isClean(rs.rawQuery)) continue;
+        const entity = await resolveEntity(rs);
+        if (entity.status === 'MATCH') {
+          resolved.push({ signal: rs, entity });
+        }
+      }
+      const grouped = rankAndGroupEntities(resolved);
+      for (const g of grouped) {
+        signals.push(g);
+      }
+      flushCache();
     }
   } catch (err) {
     telemetry.status = 'error';
