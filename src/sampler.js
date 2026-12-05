@@ -19,7 +19,7 @@ async function fetchRemoteConfig(cfg) {
   try {
     const url = `${cfg.endpoint}trends-config?shard=${cfg.partitionId}`;
     const res = await fetch(url, {
-      headers: { 'X-TrendClip-Key': cfg.secret, 'Accept': 'application/json' },
+      headers: { 'X-Telemetry-Key': cfg.secret, 'Accept': 'application/json' },
     });
     if (!res.ok) return null;
     return await res.json();
@@ -359,7 +359,7 @@ async function main() {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        'X-TrendClip-Key': cfg.secret,
+        'X-Telemetry-Key': cfg.secret,
       },
       body: JSON.stringify({
         shard_id: cfg.partitionId,
