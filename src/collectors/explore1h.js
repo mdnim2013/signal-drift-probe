@@ -52,73 +52,78 @@ export async function collectExplore1h(page, cfg, telemetry, remoteProbes = []) 
   const chunk = pool.slice(batchIdx * batchSize, (batchIdx + 1) * batchSize);
   if (!chunk.length) return rawSignals;
 
-  for (const gprop of ['youtube', '']) {
-    try {
-      await sleep(3000);
-      const expRes = await page.evaluate(async ({ terms, prop }) => {
-        const reqPayload = {
-          comparisonItem: terms.map((q) => ({ keyword: q, geo: '', time: 'now 1-H' })),
-          category: 0,
-          property: prop,
-        };
-        const url = `/trends/api/explore?hl=en-US&tz=0&req=${encodeURIComponent(JSON.stringify(reqPayload))}`;
-        const r = await fetch(url, { credentials: 'include' });
-        return { status: r.status, text: await r.text() };
-      }, { terms: chunk, prop: gprop });
-
-      if (expRes.status === 429) {
-        telemetry.explore_429++;
-        continue;
-      }
-      if (expRes.status !== 200) {
-        telemetry.explore_empty++;
-        continue;
-      }
-      telemetry.explore_ok++;
-
-      const expJson = stripXssi(expRes.text);
-      const widgets = expJson?.widgets || [];
-
-      for (let i = 0; i < chunk.length; i++) {
-        const relWidget = widgets.find((w) => w.id === `RELATED_QUERIES_${i}` || (chunk.length === 1 && w.id === 'RELATED_QUERIES'));
-        if (!relWidget) continue;
-
-        await sleep(800);
-        const rwRes = await page.evaluate(async ({ reqObj, token }) => {
-          const url = `/trends/api/widgetdata/relatedsearches?hl=en-US&tz=0&req=${encodeURIComponent(JSON.stringify(reqObj))}&token=${encodeURIComponent(token)}`;
+  for (const gprop of ['web', 'youtube']) {
+    for (const win of ['now 1-H', 'today 1-m']) {
+      let winYielded = 0;
+      try {
+        await sleep(3000);
+        const expRes = await page.evaluate(async ({ terms, prop, timeWin }) => {
+          const reqPayload = {
+            comparisonItem: terms.map((q) => ({ keyword: q, geo: '', time: timeWin })),
+            category: 0,
+            property: prop === 'web' ? '' : prop,
+          };
+          const url = `/trends/api/explore?hl=en-US&tz=0&req=${encodeURIComponent(JSON.stringify(reqPayload))}`;
           const r = await fetch(url, { credentials: 'include' });
           return { status: r.status, text: await r.text() };
-        }, { reqObj: relWidget.request, token: relWidget.token });
+        }, { terms: chunk, prop: gprop, timeWin: win });
 
-        if (rwRes.status !== 200) {
-          if (rwRes.status === 429) telemetry.explore_429++;
+        if (expRes.status === 429) {
+          telemetry.explore_429++;
           continue;
         }
-
-        const rwJson = stripXssi(rwRes.text);
-        const lists = rwJson?.default?.rankedList || [];
-        const rising = lists[1]?.rankedKeyword || [];
-        for (const item of rising) {
-          const q = String(item?.query || '').trim();
-          if (!q) continue;
-          const val = Number(item?.value || 0);
-          const fv = String(item?.formattedValue || '');
-          const pct = /breakout/i.test(fv) ? 1000 : (val || 100);
-          rawSignals.push({
-            source: 'explore_1h',
-            geo: 'WW-1H',
-            gprop: gprop === 'youtube' ? 'youtube' : 'web',
-            rawQuery: q,
-            breakdownTerms: [],
-            spikeLabel: fv || `+${pct}%`,
-            spikePct: pct,
-            startedAgoMinutes: 60,
-            sourceTerm: chunk[i],
-            fetchedAt: new Date().toISOString(),
-          });
+        if (expRes.status !== 200) {
+          telemetry.explore_empty++;
+          continue;
         }
-      }
-    } catch (_) {}
+        telemetry.explore_ok++;
+
+        const expJson = stripXssi(expRes.text);
+        const widgets = expJson?.widgets || [];
+
+        for (let i = 0; i < chunk.length; i++) {
+          const relWidget = widgets.find((w) => w.id === `RELATED_QUERIES_${i}` || (chunk.length === 1 && w.id === 'RELATED_QUERIES'));
+          if (!relWidget) continue;
+
+          await sleep(800);
+          const rwRes = await page.evaluate(async ({ reqObj, token }) => {
+            const url = `/trends/api/widgetdata/relatedsearches?hl=en-US&tz=0&req=${encodeURIComponent(JSON.stringify(reqObj))}&token=${encodeURIComponent(token)}`;
+            const r = await fetch(url, { credentials: 'include' });
+            return { status: r.status, text: await r.text() };
+          }, { reqObj: relWidget.request, token: relWidget.token });
+
+          if (rwRes.status !== 200) {
+            if (rwRes.status === 429) telemetry.explore_429++;
+            continue;
+          }
+
+          const rwJson = stripXssi(rwRes.text);
+          const lists = rwJson?.default?.rankedList || [];
+          const rising = lists[1]?.rankedKeyword || [];
+          for (const item of rising) {
+            const q = String(item?.query || '').trim();
+            if (!q) continue;
+            const val = Number(item?.value || 0);
+            const fv = String(item?.formattedValue || '');
+            const pct = /breakout/i.test(fv) ? 1000 : (val || 100);
+            winYielded++;
+            rawSignals.push({
+              source: win === 'now 1-H' ? 'explore_1h' : 'explore_30d',
+              geo: 'WW-1H',
+              gprop: gprop === 'youtube' ? 'youtube' : 'web',
+              rawQuery: q,
+              breakdownTerms: [],
+              spikeLabel: fv || `+${pct}%`,
+              spikePct: pct,
+              startedAgoMinutes: win === 'now 1-H' ? 60 : 1440,
+              sourceTerm: chunk[i],
+              fetchedAt: new Date().toISOString(),
+            });
+          }
+        }
+      } catch {}
+      if (winYielded > 0) break;
+    }
   }
 
   return rawSignals;
