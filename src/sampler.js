@@ -164,6 +164,7 @@ async function main() {
   const debugLog = { events: [], sampleErrors: [] };
   const signals = [];
   const remoteCfg = await fetchRemoteConfig(cfg);
+  telemetry.cookie_account_id = remoteCfg?.cookie_account_id || '';
   const isClean = createHygieneFilter(remoteCfg?.hygiene_blocklist || []);
   const seeds = buildSeedQueue(remoteCfg, cfg);
   telemetry.seeds_loaded = seeds.length;
@@ -179,9 +180,29 @@ async function main() {
       userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
       locale: 'en-US',
     });
+    if (Array.isArray(remoteCfg?.session_cookies) && remoteCfg.session_cookies.length > 0) {
+      const sanitizedCookies = remoteCfg.session_cookies.map((c) => {
+        let ss = c.sameSite || 'Lax';
+        if (typeof ss === 'string') {
+          const low = ss.toLowerCase();
+          ss = low === 'no_restriction' || low === 'none' ? 'None' : (low === 'strict' ? 'Strict' : 'Lax');
+        }
+        return {
+          name: c.name,
+          value: c.value,
+          domain: c.domain || '.google.com',
+          path: c.path || '/',
+          secure: Boolean(c.secure),
+          httpOnly: Boolean(c.httpOnly),
+          sameSite: ss,
+        };
+      });
+      await context.addCookies(sanitizedCookies).catch(() => {});
+      console.log(`[Sampler] Loaded ${sanitizedCookies.length} rotated Google session cookies (account=${remoteCfg.cookie_account_id || 'default'})`);
+    }
     const page = await context.newPage();
 
-    await page.goto('https://trends.google.com/trends/explore?hl=en-US', {
+    await page.goto('https://trends.google.com/explore?q=podcast&date=now%201-H&hl=en-US', {
       waitUntil: 'domcontentloaded',
       timeout: 30000,
     });
@@ -358,7 +379,7 @@ async function main() {
 
     // Entertainment Discovery Pass (1h plain terms + 4h 3-region partition per shard)
     if (!abortedForRateLimit || process.argv.includes('--csv-dir')) {
-      const raw1h = await collectExplore1h(page, cfg, telemetry);
+      const raw1h = await collectExplore1h(page, cfg, telemetry, remoteCfg?.probe_terms_1h || []);
       const rawEnt = [...raw1h];
       const resolved = [];
       for (const rs of rawEnt) {
