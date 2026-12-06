@@ -13,11 +13,11 @@ on:
       time_window:
         description: 'Time window (now 4-H, now 1-d, now 7-d)'
         required: false
-        default: 'now 1-d'
+        default: 'now 1-H'
       geos:
         description: 'Comma-separated geos (GLOBAL,US,IN,GB,KR)'
         required: false
-        default: 'GLOBAL,US,IN'
+        default: 'GLOBAL'
       gprops:
         description: 'Comma-separated properties (youtube,web)'
         required: false
@@ -69,8 +69,8 @@ jobs:
           INGEST_KEY: ${{ secrets.INGEST_KEY }}
           PARTITION_ID: ${{ inputs.partition_id || '1' }}
           TOTAL_PARTITIONS: '4'
-          TIME_WINDOW: ${{ inputs.time_window || 'now 1-d' }}
-          GEOS: ${{ inputs.geos || 'GLOBAL,US,IN' }}
+          TIME_WINDOW: ${{ inputs.time_window || 'now 1-H' }}
+          GEOS: ${{ inputs.geos || 'GLOBAL' }}
           GPROPS: ${{ inputs.gprops || 'youtube,web' }}
           RUNNER_KEY: ${{ github.event.repository.name || 'swarm-worker' }}
           DEBUG_MODE: ${{ inputs.debug_mode && '1' || '0' }}

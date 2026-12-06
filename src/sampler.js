@@ -187,14 +187,16 @@ async function main() {
     });
     await sleep(1500);
 
+    let abortedForRateLimit = false;
+    let consecutive429 = 0;
     const pageTitle = await page.title();
     if (/sorry|captcha|unusual traffic/i.test(pageTitle)) {
+      abortedForRateLimit = true;
       telemetry.bot_gate_hits++;
       telemetry.status = 'partial';
       telemetry.error_message = 'Bot gate detected on initial load; backed off.';
       debugLog.events.push({ type: 'bot_gate', title: pageTitle });
     } else {
-      let abortedForRateLimit = false;
 
       for (const seed of seeds) {
         if (abortedForRateLimit) break;
@@ -237,11 +239,17 @@ async function main() {
 
             if (expRes.status === 429) {
               telemetry.explore_429++;
-              telemetry.status = 'partial';
-              telemetry.error_message = 'Rate limit 429 encountered; backed off cleanly.';
-              abortedForRateLimit = true;
-              break;
+              consecutive429++;
+              await sleep(12000 + Math.floor(Math.random() * 6000));
+              if (consecutive429 >= 3) {
+                telemetry.status = 'partial';
+                telemetry.error_message = 'Rate limit 429 circuit breaker tripped; backed off cleanly.';
+                abortedForRateLimit = true;
+                break;
+              }
+              continue;
             }
+            consecutive429 = 0;
             if (expRes.status !== 200) {
               telemetry.explore_empty++;
               debugLog.sampleErrors.push({ seed: seed.query, geo, gprop, status: expRes.status });
@@ -351,8 +359,7 @@ async function main() {
     // Entertainment Discovery Pass (1h plain terms + 4h 3-region partition per shard)
     if (!abortedForRateLimit || process.argv.includes('--csv-dir')) {
       const raw1h = await collectExplore1h(page, cfg, telemetry);
-      const raw4h = await collectTrendingNow4h(page, cfg, telemetry);
-      const rawEnt = [...raw1h, ...raw4h];
+      const rawEnt = [...raw1h];
       const resolved = [];
       for (const rs of rawEnt) {
         if (!isClean(rs.rawQuery)) continue;
