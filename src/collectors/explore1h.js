@@ -40,20 +40,47 @@ export async function collectExplore1h(page, cfg, telemetry) {
     }
   }
 
-  // Run 1 dedicated regional/global probe per shard so each shard avoids Explore 429s:
-  // Shard 1=Bollywood (IN), Shard 2=Hollywood (US), Shard 3=Worldwide (WW), Shard 4=GB/KR/JP rotation
+  // Run 1 rotating Worldwide + regional probe per shard from verified_taxonomy_keywords.json
+  // to cover Movies (Bollywood IN, Hollywood US/GB/CA/AU, Global WW, LatAm/EU), K-Drama, and Anime without 429s.
   const hourBucket = Math.floor(Date.now() / (3600 * 1000));
-  const shardProbes = {
-    1: { term: '', geo: 'IN', category: 34, label: 'Bollywood' },
-    2: { term: '', geo: 'US', category: 34, label: 'Hollywood' },
-    3: { term: '', geo: '', category: 34, label: 'Worldwide' },
-    4: [
-      { term: 'k-drama', geo: '', category: 3, label: 'K-Drama' },
-      { term: 'anime', geo: '', category: 3, label: 'Anime' },
+  const shardPools = {
+    1: [
+      { term: '', geo: 'IN', category: 34, label: 'Bollywood' },
+      { term: 'bollywood trailer', geo: 'IN', category: 34, label: 'Bollywood' },
+      { term: 'upcoming movies', geo: 'IN', category: 34, label: 'Bollywood' },
+      { term: 'kdrama', geo: 'IN', category: 3, label: 'K-Drama IN' },
+    ],
+    2: [
+      { term: '', geo: 'US', category: 34, label: 'Hollywood' },
+      { term: 'new movie trailer', geo: 'US', category: 34, label: 'Hollywood' },
+      { term: 'box office', geo: 'US', category: 34, label: 'Hollywood' },
       { term: '', geo: 'GB', category: 34, label: 'UK/Hollywood' },
-    ][hourBucket % 3],
+      { term: '', geo: 'CA', category: 34, label: 'CA/Hollywood' },
+      { term: '', geo: 'AU', category: 34, label: 'AU/Hollywood' },
+    ],
+    3: [
+      { term: '', geo: '', category: 34, label: 'Worldwide' },
+      { term: 'upcoming movies', geo: '', category: 34, label: 'Worldwide' },
+      { term: 'movie trailer', geo: '', category: 34, label: 'Worldwide' },
+      { term: '', geo: 'BR', category: 34, label: 'Brazil' },
+      { term: '', geo: 'MX', category: 34, label: 'Mexico' },
+      { term: '', geo: 'DE', category: 34, label: 'Germany' },
+      { term: '', geo: 'FR', category: 34, label: 'France' },
+      { term: '', geo: 'ES', category: 34, label: 'Spain' },
+    ],
+    4: [
+      { term: 'kdrama', geo: '', category: 3, label: 'K-Drama' },
+      { term: 'anime', geo: '', category: 3, label: 'Anime' },
+      { term: 'korean drama', geo: '', category: 3, label: 'K-Drama' },
+      { term: 'new anime', geo: '', category: 3, label: 'Anime' },
+      { term: 'k-drama', geo: 'US', category: 3, label: 'K-Drama US' },
+      { term: 'anime trailer', geo: 'US', category: 3, label: 'Anime US' },
+      { term: '', geo: 'KR', category: 34, label: 'Korea Movies' },
+      { term: '', geo: 'JP', category: 34, label: 'Japan Movies' },
+    ],
   };
-  const probes = [shardProbes[cfg.partitionId] || EXPLORE_1H_PROBES[(hourBucket + (cfg.partitionId - 1)) % EXPLORE_1H_PROBES.length]];
+  const pool = shardPools[cfg.partitionId] || EXPLORE_1H_PROBES;
+  const probes = [pool[hourBucket % pool.length]];
 
   for (const probe of probes) {
     const term = probe.term;
