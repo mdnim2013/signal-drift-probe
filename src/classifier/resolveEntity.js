@@ -138,7 +138,7 @@ export async function resolveEntity(signal) {
     return { status: 'REJECT', rejectReason: hints.rejectReason };
   }
 
-  const cacheKey = `${hints.cleanTitle}|${hints.hintType || ''}|${hints.hintOtt ? '1' : '0'}|${hints.yearHint || ''}`;
+  const cacheKey = `v2|${hints.cleanTitle}|${hints.hintType || ''}|${hints.hintOtt ? '1' : '0'}|${hints.yearHint || ''}`;
   const cached = getCachedEntity(cacheKey);
   if (cached) return cached;
 
@@ -155,8 +155,9 @@ export async function resolveEntity(signal) {
     const b = hints.cleanTitle.replace(/^(the|a|an)\s+/, '');
     return a === b || a.includes(b) || b.includes(a);
   };
+  const excludedTvTypes = ['Talk Show', 'Reality', 'Game Show', 'News', 'Documentary', 'Variety', 'Sports', 'Music'];
   const rankedShows = [...tvmazeShows]
-    .filter((s) => titleMatches(s.name) && !['Talk Show', 'Reality', 'Game Show', 'News', 'Documentary', 'Variety', 'Sports'].includes(s.type))
+    .filter((s) => titleMatches(s.name) && !excludedTvTypes.includes(s.type) && !(s.genres || []).some((g) => ['Music', 'Documentary', 'News', 'Talk Show', 'Reality'].includes(g)))
     .sort((a, b) => scoreTvmazeShow(b, hints) - scoreTvmazeShow(a, hints));
   const bestShow = rankedShows[0] || null;
   const showNameMatches = Boolean(bestShow);
@@ -263,7 +264,7 @@ export async function resolveEntity(signal) {
         networks: netName ? [netName] : (hints.hintOtt ? ['Netflix'] : []),
         hasRichMetadata: Boolean(poster && overview.length >= 60),
       };
-    } else if (isSeriesWd) {
+    } else if (isSeriesWd && !/\b(reality|talent|singing|competition|documentary|talk show|game show|news|music)\b/i.test(wikiDesc)) {
       result = {
         status: 'MATCH',
         canonicalId: `wikidata:${wdTop?.id || normText(hints.cleanTitle).replace(/\s+/g, '-')}`,

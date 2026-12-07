@@ -189,12 +189,14 @@ async function main() {
     await sleep(1500);
 
     const pageTitle = await page.title();
+    let raw1h = [];
     if (/sorry|captcha|unusual traffic/i.test(pageTitle)) {
       telemetry.bot_gate_hits++;
       telemetry.status = 'partial';
       telemetry.error_message = 'Bot gate detected on initial load; backed off.';
       debugLog.events.push({ type: 'bot_gate', title: pageTitle });
     } else {
+      raw1h = await collectExplore1h(page, cfg, telemetry);
 
       for (const seed of seeds) {
         if (abortedForRateLimit) break;
@@ -348,11 +350,11 @@ async function main() {
       }
     }
 
-    // Entertainment Discovery Pass (4h 3-region partition + 1h plain terms when not rate-limited)
+    // Entertainment Discovery Pass (4h 3-region partition + pre-collected 1h regional/global probes)
     {
-      const raw1h = (!abortedForRateLimit || process.argv.includes('--csv-dir'))
-        ? await collectExplore1h(page, cfg, telemetry)
-        : [];
+      if (raw1h.length === 0 && process.argv.includes('--csv-dir')) {
+        raw1h = await collectExplore1h(page, cfg, telemetry);
+      }
       const raw4h = await collectTrendingNow4h(page, cfg, telemetry);
       const rawEnt = [...raw1h, ...raw4h];
       const resolved = [];
