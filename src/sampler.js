@@ -169,6 +169,7 @@ async function main() {
   telemetry.seeds_loaded = seeds.length;
 
   let browser;
+  let abortedForRateLimit = false;
   try {
     const launchOpts = { headless: true };
     if (cfg.chromePath && fs.existsSync(cfg.chromePath)) {
@@ -194,7 +195,6 @@ async function main() {
       telemetry.error_message = 'Bot gate detected on initial load; backed off.';
       debugLog.events.push({ type: 'bot_gate', title: pageTitle });
     } else {
-      let abortedForRateLimit = false;
 
       for (const seed of seeds) {
         if (abortedForRateLimit) break;
@@ -348,9 +348,11 @@ async function main() {
       }
     }
 
-    // Entertainment Discovery Pass (1h plain terms + 4h 3-region partition per shard)
-    if (!abortedForRateLimit || process.argv.includes('--csv-dir')) {
-      const raw1h = await collectExplore1h(page, cfg, telemetry);
+    // Entertainment Discovery Pass (4h 3-region partition + 1h plain terms when not rate-limited)
+    {
+      const raw1h = (!abortedForRateLimit || process.argv.includes('--csv-dir'))
+        ? await collectExplore1h(page, cfg, telemetry)
+        : [];
       const raw4h = await collectTrendingNow4h(page, cfg, telemetry);
       const rawEnt = [...raw1h, ...raw4h];
       const resolved = [];
