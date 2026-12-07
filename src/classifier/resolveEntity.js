@@ -77,6 +77,31 @@ async function queryTvmazeSearch(title) {
   return shows;
 }
 
+async function queryWikipediaFilmSearch(title) {
+  const u = `https://en.wikipedia.org/w/api.php?action=query&generator=search&gsrsearch=${encodeURIComponent(title + ' film')}&gsrlimit=5&prop=pageimages|extracts|description&pilicense=any&exintro=1&explaintext=1&pithumbsize=500&format=json`;
+  const data = await fetchJson(u);
+  const pages = Object.values(data?.query?.pages || {}).sort((a, b) => (a.index || 99) - (b.index || 99));
+  return pages.filter((p) => /\b(film|movie)\b/i.test(p.description || '') && p.thumbnail?.source);
+}
+
+async function queryAnilistAnime(title) {
+  try {
+    const res = await fetch('https://graphql.anilist.co', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify({
+        query: 'query ($search: String) { Media(search: $search, type: ANIME, sort: POPULARITY_DESC) { id title { english romaji } description(asHtml: false) coverImage { large } startDate { year month day } } }',
+        variables: { search: title },
+      }),
+    });
+    if (!res.ok) return null;
+    const j = await res.json();
+    return j?.data?.Media || null;
+  } catch {
+    return null;
+  }
+}
+
 async function queryItunesMovie(title) {
   const data = await fetchJson(
     `https://itunes.apple.com/search?term=${encodeURIComponent(title)}&media=movie&limit=5`
@@ -141,16 +166,18 @@ export async function resolveEntity(signal) {
     return { status: 'REJECT', rejectReason: hints.rejectReason };
   }
 
-  const cacheKey = `v4|${hints.cleanTitle}|${hints.hintType || ''}|${hints.hintOtt ? '1' : '0'}|${hints.yearHint || ''}`;
+  const cacheKey = `v5|${hints.cleanTitle}|${hints.hintType || ''}|${hints.hintOtt ? '1' : '0'}|${hints.yearHint || ''}`;
   const cached = getCachedEntity(cacheKey);
   if (cached) return cached;
 
-  // Query 100% commercial-safe APIs: TVmaze (CC BY-SA 4.0), Wikidata (CC0), Wikipedia (CC BY-SA 4.0)
-  const [tvmazeShows, wiki, wdResults, itunesMovies] = await Promise.all([
+  // Query 100% commercial-safe APIs: TVmaze (CC BY-SA 4.0), Wikidata (CC0), Wikipedia (CC BY-SA 4.0), AniList
+  const [tvmazeShows, wiki, wdResults, itunesMovies, wikiFilms, anilistAnime] = await Promise.all([
     hints.hintType === 'movie' ? Promise.resolve([]) : queryTvmazeSearch(hints.cleanTitle),
     queryWikipediaSummary(hints.cleanTitle),
     queryWikidata(hints.cleanTitle),
     hints.hintType === 'tv' ? Promise.resolve([]) : queryItunesMovie(hints.cleanTitle),
+    hints.hintType === 'tv' ? Promise.resolve([]) : queryWikipediaFilmSearch(hints.cleanTitle),
+    (hints.hintType === 'movie' || hints.hintType === 'tv') ? Promise.resolve(null) : queryAnilistAnime(hints.cleanTitle),
   ]);
 
   const titleMatches = (name) => {
@@ -221,7 +248,7 @@ export async function resolveEntity(signal) {
     }
   }
 
-  // 3. Anime detection via TVmaze (CC BY-SA 4.0: type=Animation + Japanese/Anime genre)
+  // 3. Anime detection via TVmaze (CC BY-SA 4.0) + AniList GraphQL
   if (!result && showNameMatches && bestShow) {
     const genres = Array.isArray(bestShow.genres) ? bestShow.genres : [];
     const isAnime = genres.includes('Anime')
@@ -242,6 +269,27 @@ export async function resolveEntity(signal) {
         overview,
         networks: [net],
         hasRichMetadata: Boolean(poster && overview.length >= 60),
+      };
+    }
+  }
+  if (!result && anilistAnime && anilistAnime.coverImage?.large) {
+    const aniTitles = [anilistAnime.title?.english, anilistAnime.title?.romaji].filter(Boolean);
+    if (aniTitles.some((t) => titleMatches(t))) {
+      const overview = stripHtml(anilistAnime.description || '');
+      const sd = anilistAnime.startDate || {};
+      const relDate = sd.year ? `${sd.year}${sd.month ? '-' + String(sd.month).padStart(2, '0') : ''}${sd.day ? '-' + String(sd.day).padStart(2, '0') : ''}` : '';
+      result = {
+        status: 'MATCH',
+        canonicalId: `anilist:${anilistAnime.id}`,
+        category: 'anime',
+        title: anilistAnime.title?.english || anilistAnime.title?.romaji || hints.cleanTitle,
+        originalLanguage: 'ja',
+        originCountries: ['JP'],
+        releaseDate: relDate,
+        posterUrl: anilistAnime.coverImage.large,
+        overview,
+        networks: ['Crunchyroll'],
+        hasRichMetadata: Boolean(anilistAnime.coverImage.large && overview.length >= 40),
       };
     }
   }
@@ -284,17 +332,24 @@ export async function resolveEntity(signal) {
     }
   }
 
-  // 5. Movie detection via iTunes Movie Search (free, official posters) + Wikidata/Wikipedia
+  // 5. Movie detection via iTunes + Wikipedia Film Search + Wikidata
   if (!result) {
     const itunesMatch = itunesMovies.find((m) => titleMatches(m.trackName || '')) || null;
-    if (itunesMatch || isFilmWd) {
+    const wikiFilmMatch = (wikiFilms || []).find((p) => {
+      const cleanPageTitle = String(p.title || '').replace(/\s*\([^)]*\)\s*$/g, '').trim();
+      return titleMatches(cleanPageTitle);
+    }) || null;
+    if (itunesMatch || wikiFilmMatch || isFilmWd) {
       const filmHit = wdResults.find((x) => /\b(film|movie|franchise)\b/i.test(x.description || '')) || (isFilmWd ? wdTop : null);
       const poster = itunesMatch?.artworkUrl100
         ? String(itunesMatch.artworkUrl100).replace(/100x100bb/i, '600x900bb')
-        : (isFilmWiki && wiki?.thumbnail?.source ? wiki.thumbnail.source : null);
-      if ((itunesMatch || filmHit) && poster) {
+        : (wikiFilmMatch?.thumbnail?.source || (isFilmWiki && wiki?.thumbnail?.source ? wiki.thumbnail.source : null));
+      if ((itunesMatch || wikiFilmMatch || filmHit) && poster) {
+        const cleanWikiTitle = wikiFilmMatch?.title
+          ? String(wikiFilmMatch.title).replace(/\s*\([^)]*(?:film|movie)[^)]*\)\s*$/i, '').trim()
+          : '';
         const overview = stripHtml(
-          itunesMatch?.longDescription || itunesMatch?.shortDescription || wiki?.extract || filmHit?.description || ''
+          itunesMatch?.longDescription || itunesMatch?.shortDescription || wikiFilmMatch?.extract || wiki?.extract || filmHit?.description || ''
         );
         const relDate = itunesMatch?.releaseDate
           ? String(itunesMatch.releaseDate).slice(0, 10)
@@ -303,9 +358,9 @@ export async function resolveEntity(signal) {
           status: 'MATCH',
           canonicalId: itunesMatch
             ? `itunes:movie:${itunesMatch.trackId}`
-            : `wikidata:${filmHit?.id || normText(hints.cleanTitle).replace(/\s+/g, '-')}`,
+            : (wikiFilmMatch ? `wiki:film:${wikiFilmMatch.pageid}` : `wikidata:${filmHit?.id || normText(hints.cleanTitle).replace(/\s+/g, '-')}`),
           category: 'movie',
-          title: itunesMatch?.trackName || wiki?.title || filmHit?.label || hints.cleanTitle,
+          title: itunesMatch?.trackName || cleanWikiTitle || wiki?.title || filmHit?.label || hints.cleanTitle,
           originalLanguage: 'en',
           originCountries: itunesMatch?.country ? [itunesMatch.country] : [],
           releaseDate: relDate,
