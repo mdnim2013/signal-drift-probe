@@ -182,7 +182,7 @@ async function main() {
     });
     const page = await context.newPage();
 
-    await page.goto('https://trends.google.com/trends/explore?hl=en-US', {
+    await page.goto('https://trends.google.com/trends/?hl=en-US', {
       waitUntil: 'domcontentloaded',
       timeout: 30000,
     });

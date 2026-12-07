@@ -40,11 +40,20 @@ export async function collectExplore1h(page, cfg, telemetry) {
     }
   }
 
-  // Rotate 2 regional/global probes per shard run via real page.goto + XHR interception (avoids direct fetch 429)
+  // Run 1 dedicated regional/global probe per shard so each shard avoids Explore 429s:
+  // Shard 1=Bollywood (IN), Shard 2=Hollywood (US), Shard 3=Worldwide (WW), Shard 4=GB/KR/JP rotation
   const hourBucket = Math.floor(Date.now() / (3600 * 1000));
-  const idx1 = (hourBucket + (cfg.partitionId - 1)) % EXPLORE_1H_PROBES.length;
-  const idx2 = (idx1 + 1) % EXPLORE_1H_PROBES.length;
-  const probes = [EXPLORE_1H_PROBES[idx1], EXPLORE_1H_PROBES[idx2]];
+  const shardProbes = {
+    1: { term: '', geo: 'IN', category: 34, label: 'Bollywood' },
+    2: { term: '', geo: 'US', category: 34, label: 'Hollywood' },
+    3: { term: '', geo: '', category: 34, label: 'Worldwide' },
+    4: [
+      { term: '', geo: 'GB', category: 34, label: 'UK/Hollywood' },
+      { term: 'k-drama', geo: 'KR', category: 3, label: 'K-Drama' },
+      { term: 'anime', geo: 'JP', category: 3, label: 'Anime' },
+    ][hourBucket % 3],
+  };
+  const probes = [shardProbes[cfg.partitionId] || EXPLORE_1H_PROBES[(hourBucket + (cfg.partitionId - 1)) % EXPLORE_1H_PROBES.length]];
 
   for (const probe of probes) {
     const term = probe.term;
