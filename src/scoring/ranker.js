@@ -62,7 +62,7 @@ export function rankAndGroupEntities(resolvedSignals) {
       : Math.max(0, Math.round(10 * (1 - Math.min(g.minStartedAgo, 1440) / 1440)));
 
     const momentumScore = Math.min(100, breadthPts + spikePts + volPts + freshPts);
-    const isBreakout = g.maxSpikePct >= 500 || g.has1h ? 1 : 0;
+    const isBreakout = g.maxSpikePct >= 500 ? 1 : 0;
 
     out.push({
       pipeline: 'entertainment_radar',
