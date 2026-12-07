@@ -18,7 +18,7 @@ export function normalizeAndExtractHints(rawQuery, breakdownTerms = []) {
   if (!raw || NOISE_BLOCKLIST.test(raw)) {
     return { rejected: true, rejectReason: 'blocklist' };
   }
-  if (/^(film|films|movie|movies|cinema|bollywood|hollywood|netflix|disney|disney plus|prime video|trailer|trailers|box office|imdb|new|role|download|watch|full|hd|free|best|top|latest|upcoming|cast|story|ending|part|hindi|english|tamil|telugu|malayalam|kannada|korean|playtime|filmy|xsmb)$/i.test(raw)) {
+  if (/^(film|films|movie|movies|cinema|bollywood|hollywood|netflix|disney|disney plus|prime video|trailer|trailers|box office|imdb|new|role|download|watch|full|hd|free|best|top|latest|upcoming|cast|story|ending|part|hindi|english|tamil|telugu|malayalam|kannada|korean|playtime|filmy|xsmb|pelicula|película|pelikula)$/i.test(raw)) {
     return { rejected: true, rejectReason: 'generic_term' };
   }
 
@@ -81,7 +81,13 @@ async function queryWikipediaFilmSearch(title) {
   const u = `https://en.wikipedia.org/w/api.php?action=query&generator=search&gsrsearch=${encodeURIComponent(title + ' film')}&gsrlimit=5&prop=pageimages|extracts|description&pilicense=any&exintro=1&explaintext=1&pithumbsize=500&format=json`;
   const data = await fetchJson(u);
   const pages = Object.values(data?.query?.pages || {}).sort((a, b) => (a.index || 99) - (b.index || 99));
-  return pages.filter((p) => /\b(film|movie)\b/i.test(p.description || '') && p.thumbnail?.source);
+  return pages.filter((p) => {
+    const desc = p.description || '';
+    const src = p.thumbnail?.source || '';
+    if (!src || /\.svg(?:\?|$)/i.test(src)) return false;
+    if (/\b(film festival|film series|franchise)\b/i.test(desc) || /\(film series\)/i.test(p.title || '')) return false;
+    return /\b(film|movie)\b/i.test(desc);
+  });
 }
 
 async function queryAnilistAnime(title) {
@@ -166,7 +172,7 @@ export async function resolveEntity(signal) {
     return { status: 'REJECT', rejectReason: hints.rejectReason };
   }
 
-  const cacheKey = `v5|${hints.cleanTitle}|${hints.hintType || ''}|${hints.hintOtt ? '1' : '0'}|${hints.yearHint || ''}`;
+  const cacheKey = `v6|${hints.cleanTitle}|${hints.hintType || ''}|${hints.hintOtt ? '1' : '0'}|${hints.yearHint || ''}`;
   const cached = getCachedEntity(cacheKey);
   if (cached) return cached;
 
@@ -203,7 +209,7 @@ export async function resolveEntity(signal) {
 
   // 1. Person / Musician / Awards / Video Game / Non-video rejection (Wikidata CC0 + Wikipedia)
   const wikiDescLower = String(wiki?.description || '').toLowerCase();
-  const isAwards = /\b(award|awards|ceremony|festival|honors)\b/i.test(wikiDescLower) || /\b(award|awards|ceremony)\b/i.test(wdTopDesc);
+  const isAwards = /\b(award|awards|ceremony|festival|honors)\b/i.test(wikiDescLower) || /\b(award|awards|ceremony)\b/i.test(wdTopDesc) || /\b(film festival|awards ceremony)\b/i.test(wikiDesc);
   const isPersonWd = p31List.includes('Q5') || /\b(actor|actress|singer|rapper|musician|record producer|songwriter|politician|footballer|cricketer|human)\b/i.test(wdTopDesc);
   const isPersonWiki = /\b(actor|actress|singer|rapper|musician|politician|footballer|cricketer|youtuber|film producer|filmmaker)\b/i.test(wikiDescLower);
   const isGameWd = p31List.includes('Q7889') || /\b(video game|action-adventure game)\b/i.test(wdTopDesc);
