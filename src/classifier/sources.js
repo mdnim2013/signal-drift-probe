@@ -11,20 +11,20 @@ export function getPartitionRegions(partitionId = 1, totalPartitions = 4) {
 }
 
 export const EXPLORE_1H_TERMS = [
-  'where to watch',
-  'episode',
-  'season',
-  'imdb',
-  'trailer',
-  'netflix',
-  'movie',
-  'watch online',
+  'bollywood movie',
+  'hollywood movie',
   'box office',
+  'new movie',
+  'netflix movie',
+  'where to watch',
+  'trailer',
+  'imdb',
+  'movie review',
   'k-drama',
   'anime',
   'web series',
   'ott release',
-  'full movie',
+  'episode',
 ];
 
 export const OTT_NETWORKS = [

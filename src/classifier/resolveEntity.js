@@ -156,7 +156,7 @@ export async function resolveEntity(signal) {
     return a === b || a.includes(b) || b.includes(a);
   };
   const rankedShows = [...tvmazeShows]
-    .filter((s) => titleMatches(s.name))
+    .filter((s) => titleMatches(s.name) && !['Talk Show', 'Reality', 'Game Show', 'News', 'Documentary', 'Variety', 'Sports'].includes(s.type))
     .sort((a, b) => scoreTvmazeShow(b, hints) - scoreTvmazeShow(a, hints));
   const bestShow = rankedShows[0] || null;
   const showNameMatches = Boolean(bestShow);
