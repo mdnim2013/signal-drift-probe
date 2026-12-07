@@ -141,7 +141,7 @@ export async function resolveEntity(signal) {
     return { status: 'REJECT', rejectReason: hints.rejectReason };
   }
 
-  const cacheKey = `v3|${hints.cleanTitle}|${hints.hintType || ''}|${hints.hintOtt ? '1' : '0'}|${hints.yearHint || ''}`;
+  const cacheKey = `v4|${hints.cleanTitle}|${hints.hintType || ''}|${hints.hintOtt ? '1' : '0'}|${hints.yearHint || ''}`;
   const cached = getCachedEntity(cacheKey);
   if (cached) return cached;
 
@@ -188,7 +188,7 @@ export async function resolveEntity(signal) {
     result = { status: 'REJECT', rejectReason: 'awards' };
   } else if ((isPersonWd || isPersonWiki) && !isFilmWiki && !isSeriesWd) {
     result = { status: 'REJECT', rejectReason: 'person' };
-  } else if (isGameWd && !isFilmWd && !isSeriesWd && !showNameMatches) {
+  } else if (isGameWd && !isFilmWd && !isSeriesWd && !showNameMatches && !itunesMovies.some((m) => titleMatches(m.trackName || ''))) {
     result = { status: 'REJECT', rejectReason: 'video_game' };
   }
 

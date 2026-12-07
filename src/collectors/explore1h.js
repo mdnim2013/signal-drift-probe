@@ -119,7 +119,7 @@ export async function collectExplore1h(page, cfg, telemetry) {
           source: 'explore_1h',
           geo: probe.geo || 'WW',
           rawQuery: c.qText,
-          breakdownTerms: [term || probe.label, c.topicType].filter(Boolean),
+          breakdownTerms: [Number(probe.category) === 34 ? 'movie' : '', term || probe.label, c.topicType].filter(Boolean),
           spikeLabel: c.fmt,
           spikePct: c.spikePct,
           startedAgoMinutes: 60,
