@@ -48,9 +48,9 @@ export async function collectExplore1h(page, cfg, telemetry) {
     2: { term: '', geo: 'US', category: 34, label: 'Hollywood' },
     3: { term: '', geo: '', category: 34, label: 'Worldwide' },
     4: [
+      { term: 'k-drama', geo: '', category: 3, label: 'K-Drama' },
+      { term: 'anime', geo: '', category: 3, label: 'Anime' },
       { term: '', geo: 'GB', category: 34, label: 'UK/Hollywood' },
-      { term: 'k-drama', geo: 'KR', category: 3, label: 'K-Drama' },
-      { term: 'anime', geo: 'JP', category: 3, label: 'Anime' },
     ][hourBucket % 3],
   };
   const probes = [shardProbes[cfg.partitionId] || EXPLORE_1H_PROBES[(hourBucket + (cfg.partitionId - 1)) % EXPLORE_1H_PROBES.length]];

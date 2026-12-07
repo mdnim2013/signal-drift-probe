@@ -25,7 +25,7 @@ export async function collectTrendingNow4h(page, cfg, telemetry) {
 
   for (const geo of geos) {
     await jitter();
-    const url = `https://trends.google.com/trending?geo=${encodeURIComponent(geo)}&hl=en-US&hours=24&category=4`;
+    const url = `https://trends.google.com/trending?geo=${encodeURIComponent(geo)}&hl=en-US&hours=168&category=4`;
     try {
       await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 25000 });
       await sleep(2200);
