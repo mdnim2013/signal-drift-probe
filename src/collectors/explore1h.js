@@ -40,82 +40,86 @@ export async function collectExplore1h(page, cfg, telemetry) {
     }
   }
 
-  // Rotate 2 regional/global 1h probes per shard run (e.g. Bollywood IN, Hollywood US, Worldwide, K-Drama KR, Anime JP)
+  // Rotate 2 regional/global probes per shard run via real page.goto + XHR interception (avoids direct fetch 429)
   const hourBucket = Math.floor(Date.now() / (3600 * 1000));
   const idx1 = (hourBucket + (cfg.partitionId - 1)) % EXPLORE_1H_PROBES.length;
-  const idx2 = (idx1 + 4) % EXPLORE_1H_PROBES.length;
+  const idx2 = (idx1 + 1) % EXPLORE_1H_PROBES.length;
   const probes = [EXPLORE_1H_PROBES[idx1], EXPLORE_1H_PROBES[idx2]];
 
   for (const probe of probes) {
     const term = probe.term;
-    try {
-      await sleep(3000);
-      const expRes = await page.evaluate(async ({ q, geo, category }) => {
-        const reqPayload = {
-          comparisonItem: [{ keyword: q, geo: geo || '', time: 'now 1-H' }],
-          category: Number(category || 0),
-          property: '',
-        };
-        const url = `/trends/api/explore?hl=en-US&tz=0&req=${encodeURIComponent(JSON.stringify(reqPayload))}`;
-        const r = await fetch(url, { credentials: 'include' });
-        return { status: r.status, text: await r.text() };
-      }, { q: term, geo: probe.geo, category: probe.category });
+    const url = `https://trends.google.com/trends/explore?cat=${Number(probe.category || 34)}&date=now%207-d${probe.geo ? `&geo=${encodeURIComponent(probe.geo)}` : ''}${term ? `&q=${encodeURIComponent(term)}` : ''}&hl=en-US`;
+    const captured = [];
+    let got429 = false;
 
-      if (expRes.status === 429) {
+    const onResponse = async (res) => {
+      const rUrl = res.url();
+      if (!rUrl.includes('/trends/api/widgetdata/relatedsearches')) return;
+      if (res.status() === 429) {
+        got429 = true;
+        return;
+      }
+      if (res.status() !== 200) return;
+      try {
+        const rwJson = stripXssi(await res.text());
+        const lists = rwJson?.default?.rankedList || [];
+        const rising = lists[1]?.rankedKeyword || [];
+        const top = lists[0]?.rankedKeyword || [];
+        for (const item of [...rising.slice(0, 10), ...top.slice(0, 10)]) {
+          const qText = (item.topic?.title || item.query || '').trim();
+          const topicType = String(item.topic?.type || '').trim();
+          if (!qText) continue;
+          const fmt = String(item.formattedValue || '');
+          const spikePct = /breakout/i.test(fmt) ? 1000 : (parseInt(fmt.replace(/[^\d]/g, ''), 10) || Number(item.value || 100));
+          captured.push({
+            qText,
+            topicType,
+            fmt,
+            spikePct,
+          });
+        }
+      } catch {
+        // Ignore parse failures on partial XHRs
+      }
+    };
+
+    try {
+      await sleep(2500);
+      page.on('response', onResponse);
+      await page.goto(url, { waitUntil: 'networkidle', timeout: 25000 }).catch(() => {});
+      await sleep(1500);
+      page.off('response', onResponse);
+
+      if (got429) {
         telemetry.explore_429++;
         break;
       }
-      if (expRes.status !== 200) {
+
+      if (captured.length === 0) {
         telemetry.explore_empty++;
         continue;
       }
-
-      const expJson = stripXssi(expRes.text);
-      const relWidget = (expJson?.widgets || []).find((w) => w.id === 'RELATED_QUERIES');
-      if (!relWidget) {
-        telemetry.explore_empty++;
-        continue;
-      }
-
-      await sleep(2500);
-      const rwRes = await page.evaluate(async ({ reqObj, token }) => {
-        const url = `/trends/api/widgetdata/relatedsearches?hl=en-US&tz=0&req=${encodeURIComponent(JSON.stringify(reqObj))}&token=${encodeURIComponent(token)}`;
-        const r = await fetch(url, { credentials: 'include' });
-        return { status: r.status, text: await r.text() };
-      }, { reqObj: relWidget.request, token: relWidget.token });
-
-      if (rwRes.status !== 200) {
-        if (rwRes.status === 429) {
-          telemetry.explore_429++;
-          break;
-        }
-        continue;
-      }
-
-      const rwJson = stripXssi(rwRes.text);
-      const lists = rwJson?.default?.rankedList || [];
-      const rising = lists[1]?.rankedKeyword || [];
-      const top = lists[0]?.rankedKeyword || [];
 
       telemetry.explore_ok++;
-      for (const item of [...rising.slice(0, 8), ...top.slice(0, 5)]) {
-        const qText = (item.query || '').trim();
-        if (!qText) continue;
-        const fmt = String(item.formattedValue || '');
-        const spikePct = /breakout/i.test(fmt) ? 1000 : (parseInt(fmt.replace(/[^\d]/g, ''), 10) || Number(item.value || 100));
+      const seen = new Set();
+      for (const c of captured) {
+        const k = c.qText.toLowerCase();
+        if (seen.has(k)) continue;
+        seen.add(k);
         rawSignals.push({
           source: 'explore_1h',
-          geo: probe.geo || 'WW-1H',
-          rawQuery: qText,
-          breakdownTerms: [term, probe.label],
-          spikeLabel: fmt,
-          spikePct,
+          geo: probe.geo || 'WW',
+          rawQuery: c.qText,
+          breakdownTerms: [term || probe.label, c.topicType].filter(Boolean),
+          spikeLabel: c.fmt,
+          spikePct: c.spikePct,
           startedAgoMinutes: 60,
-          sourceTerm: term,
+          sourceTerm: term || `cat:${probe.category}`,
           fetchedAt: new Date().toISOString(),
         });
       }
     } catch {
+      page.off('response', onResponse);
       telemetry.explore_empty++;
     }
   }

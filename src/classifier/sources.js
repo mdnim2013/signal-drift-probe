@@ -11,20 +11,20 @@ export function getPartitionRegions(partitionId = 1, totalPartitions = 4) {
 }
 
 export const EXPLORE_1H_PROBES = [
+  { term: '', geo: 'IN', category: 34, label: 'Bollywood' },
+  { term: '', geo: 'US', category: 34, label: 'Hollywood' },
+  { term: '', geo: '', category: 34, label: 'Worldwide' },
+  { term: 'k-drama', geo: 'KR', category: 3, label: 'K-Drama' },
   { term: 'bollywood movie', geo: 'IN', category: 34, label: 'Bollywood' },
   { term: 'hollywood movie', geo: 'US', category: 34, label: 'Hollywood' },
-  { term: 'movie', geo: '', category: 34, label: 'Worldwide' },
-  { term: 'k-drama', geo: 'KR', category: 3, label: 'K-Drama' },
+  { term: '', geo: 'GB', category: 34, label: 'UK/Hollywood' },
+  { term: 'anime', geo: 'JP', category: 3, label: 'Anime' },
   { term: 'hindi movie', geo: 'IN', category: 34, label: 'Bollywood' },
   { term: 'new movie', geo: 'US', category: 34, label: 'Hollywood' },
   { term: 'netflix movie', geo: '', category: 34, label: 'Worldwide' },
-  { term: 'anime', geo: 'JP', category: 3, label: 'Anime' },
+  { term: '', geo: 'CA', category: 34, label: 'Hollywood' },
   { term: 'box office', geo: 'IN', category: 34, label: 'Bollywood' },
   { term: 'box office', geo: 'US', category: 34, label: 'Hollywood' },
-  { term: 'box office', geo: '', category: 34, label: 'Worldwide' },
-  { term: 'new movie', geo: 'GB', category: 34, label: 'UK/Hollywood' },
-  { term: 'new movie', geo: 'IN', category: 34, label: 'Bollywood' },
-  { term: 'imdb', geo: '', category: 34, label: 'Worldwide' },
   { term: 'k-drama', geo: '', category: 3, label: 'K-Drama' },
   { term: 'anime', geo: '', category: 3, label: 'Anime' },
 ];

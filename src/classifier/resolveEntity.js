@@ -18,6 +18,9 @@ export function normalizeAndExtractHints(rawQuery, breakdownTerms = []) {
   if (!raw || NOISE_BLOCKLIST.test(raw)) {
     return { rejected: true, rejectReason: 'blocklist' };
   }
+  if (/^(film|films|movie|movies|cinema|bollywood|hollywood|netflix|disney|disney plus|prime video|trailer|trailers|box office|imdb)$/i.test(raw)) {
+    return { rejected: true, rejectReason: 'generic_term' };
+  }
 
   let hintType = null;
   if (/\b(season|episode|series|show|drama|netflix series|web series)\b/i.test(context)) {
