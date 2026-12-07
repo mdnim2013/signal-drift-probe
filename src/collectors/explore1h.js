@@ -77,7 +77,7 @@ export async function collectExplore1h(page, cfg, telemetry, remoteCfg = null) {
       { term: 'anime episode', geo: '', category: 0, label: 'Anime' },
       { term: 'crunchyroll', geo: '', category: 0, label: 'Anime' },
       { term: 'korean drama', geo: '', category: 0, label: 'K-Drama' },
-      { term: 'episode', geo: '', category: 0, label: 'TV & Web Series' },
+      { term: '/m/02cphr', geo: '', category: 0, label: 'TV & Web Series' },
       { term: '', geo: 'KR', category: 34, label: 'Korea Movies' },
       { term: '', geo: 'JP', category: 34, label: 'Japan Movies' },
     ],
