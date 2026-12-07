@@ -47,11 +47,13 @@ export async function collectExplore1h(page, cfg, telemetry) {
     1: [
       { term: '', geo: 'IN', category: 34, label: 'Bollywood' },
       { term: 'bollywood trailer', geo: 'IN', category: 34, label: 'Bollywood' },
-      { term: 'upcoming movies', geo: 'IN', category: 34, label: 'Bollywood' },
-      { term: 'kdrama', geo: 'IN', category: 3, label: 'K-Drama IN' },
+      { term: 'box office collection', geo: 'IN', category: 34, label: 'Bollywood' },
+      { term: 'where to watch', geo: 'IN', category: 0, label: 'Streaming IN' },
+      { term: 'kdrama', geo: 'IN', category: 0, label: 'K-Drama IN' },
     ],
     2: [
       { term: '', geo: 'US', category: 34, label: 'Hollywood' },
+      { term: 'where to watch', geo: 'US', category: 0, label: 'Streaming US' },
       { term: 'new movie trailer', geo: 'US', category: 34, label: 'Hollywood' },
       { term: 'box office', geo: 'US', category: 34, label: 'Hollywood' },
       { term: '', geo: 'GB', category: 34, label: 'UK/Hollywood' },
@@ -60,6 +62,7 @@ export async function collectExplore1h(page, cfg, telemetry) {
     ],
     3: [
       { term: '', geo: '', category: 34, label: 'Worldwide' },
+      { term: 'where to watch', geo: '', category: 0, label: 'Streaming WW' },
       { term: 'upcoming movies', geo: '', category: 34, label: 'Worldwide' },
       { term: 'movie trailer', geo: '', category: 34, label: 'Worldwide' },
       { term: '', geo: 'BR', category: 34, label: 'Brazil' },
@@ -69,12 +72,12 @@ export async function collectExplore1h(page, cfg, telemetry) {
       { term: '', geo: 'ES', category: 34, label: 'Spain' },
     ],
     4: [
-      { term: 'kdrama', geo: '', category: 3, label: 'K-Drama' },
-      { term: 'anime', geo: '', category: 3, label: 'Anime' },
-      { term: 'korean drama', geo: '', category: 3, label: 'K-Drama' },
-      { term: 'new anime', geo: '', category: 3, label: 'Anime' },
-      { term: 'k-drama', geo: 'US', category: 3, label: 'K-Drama US' },
-      { term: 'anime trailer', geo: 'US', category: 3, label: 'Anime US' },
+      { term: 'kdrama', geo: '', category: 0, label: 'K-Drama' },
+      { term: '/m/0740gt', geo: '', category: 0, label: 'K-Drama MID' },
+      { term: 'anime episode', geo: '', category: 0, label: 'Anime' },
+      { term: 'crunchyroll', geo: '', category: 0, label: 'Anime' },
+      { term: 'korean drama', geo: '', category: 0, label: 'K-Drama' },
+      { term: 'episode', geo: '', category: 0, label: 'TV & Web Series' },
       { term: '', geo: 'KR', category: 34, label: 'Korea Movies' },
       { term: '', geo: 'JP', category: 34, label: 'Japan Movies' },
     ],
@@ -84,7 +87,8 @@ export async function collectExplore1h(page, cfg, telemetry) {
 
   for (const probe of probes) {
     const term = probe.term;
-    const url = `https://trends.google.com/trends/explore?cat=${Number(probe.category || 34)}&date=now%207-d${probe.geo ? `&geo=${encodeURIComponent(probe.geo)}` : ''}${term ? `&q=${encodeURIComponent(term)}` : ''}&hl=en-US`;
+    const catId = Number(probe.category ?? 0);
+    const url = `https://trends.google.com/trends/explore?cat=${catId}&date=now%207-d${probe.geo ? `&geo=${encodeURIComponent(probe.geo)}` : ''}${term ? `&q=${encodeURIComponent(term)}` : ''}&hl=en-US`;
     const captured = [];
     let got429 = false;
 
