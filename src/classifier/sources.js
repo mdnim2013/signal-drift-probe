@@ -48,7 +48,7 @@ export const OTT_NETWORKS = [
 ];
 
 export const NOISE_BLOCKLIST =
-  /\b(trailer for sale|bring a trailer|xbox series|steel series|casino|cruks|inloggen|accedi|plans|login|sign in|customer service|stock price|ic3 review|porn|xxx|nsfw|onlyfans|torrent|apk mod)\b/i;
+  /\b(trailer for sale|bring a trailer|xbox series|steel series|casino|cruks|inloggen|accedi|plans|login|sign in|customer service|stock price|ic3 review|porn|xxx|nsfw|onlyfans|torrent|apk mod|sambad|dear lottery|kerala lottery|thai lottery)\b/i;
 
 export const WRAPPER_PATTERNS = [
   /\bwhere to watch\b/gi,

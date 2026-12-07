@@ -376,8 +376,31 @@ async function main() {
       if (raw1h.length === 0 && process.argv.includes('--csv-dir')) {
         raw1h = await collectExplore1h(page, cfg, telemetry);
       }
-      const raw4h = await collectTrendingNow4h(page, cfg, telemetry);
-      const rawEnt = [...raw1h, ...raw4h];
+      const raw4hAll = await collectTrendingNow4h(page, cfg, telemetry, remoteCfg);
+      const raw4hEnt = [];
+      for (const rs of raw4hAll) {
+        if (!isClean(rs.rawQuery)) continue;
+        if (rs.target === 'youtube') {
+          signals.push({
+            pipeline: 'youtube_discovery',
+            entity_kind: 'query',
+            topic_mid: '',
+            entity_type: `trending_cat_${rs.categoryId || 0}`,
+            term: rs.rawQuery,
+            niche_slug: rs.nicheSlug || 'general',
+            gprop: 'web',
+            geo: rs.geo || 'US',
+            time_window: 'now 7-d',
+            momentum_score: Math.min(100, rs.spikePct >= 500 ? 85 : (rs.spikePct >= 200 ? 70 : 55)),
+            growth_pct: rs.spikePct || 0,
+            is_breakout: rs.spikePct >= 500,
+            related: (rs.breakdownTerms || []).slice(0, 6).map((t) => ({ term: t, growth_pct: 100, is_breakout: false })),
+          });
+        } else {
+          raw4hEnt.push(rs);
+        }
+      }
+      const rawEnt = [...raw1h, ...raw4hEnt];
       const resolved = [];
       for (const rs of rawEnt) {
         if (!isClean(rs.rawQuery)) continue;

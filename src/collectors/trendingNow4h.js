@@ -19,13 +19,30 @@ function parseStartedMinutes(label = '') {
   return 120;
 }
 
-export async function collectTrendingNow4h(page, cfg, telemetry) {
+export async function collectTrendingNow4h(page, cfg, telemetry, remoteCfg = null) {
   const geos = getPartitionRegions(cfg.partitionId, cfg.totalPartitions);
   const rawSignals = [];
 
-  for (const geo of geos) {
-    await jitter();
-    const url = `https://trends.google.com/trending?geo=${encodeURIComponent(geo)}&hl=en-US&hours=168&category=4`;
+  // Always crawl Entertainment (category=4) if enabled, plus 1 rotating enabled YouTube Trending category (Games=6, Tech=18, Science=15, Finance=3)
+  const configuredCats = Array.isArray(remoteCfg?.trending_categories) && remoteCfg.trending_categories.length > 0
+    ? remoteCfg.trending_categories
+    : [{ id: 4, slug: 'entertainment', target: 'entertainment', niche_slug: 'movies' }];
+  const entCat = configuredCats.find((c) => Number(c.id) === 4);
+  const ytCats = configuredCats.filter((c) => Number(c.id) !== 4);
+  const hourBucket = Math.floor(Date.now() / (3600 * 1000));
+  const catsToCrawl = [];
+  if (entCat) catsToCrawl.push(entCat);
+  if (ytCats.length > 0) {
+    catsToCrawl.push(ytCats[(hourBucket + (cfg.partitionId - 1)) % ytCats.length]);
+  }
+
+  for (const catObj of catsToCrawl) {
+    const catId = Number(catObj.id || 4);
+    const catTarget = catObj.target || (catId === 4 ? 'entertainment' : 'youtube');
+    const catNicheSlug = catObj.niche_slug || 'general';
+    for (const geo of geos) {
+      await jitter();
+      const url = `https://trends.google.com/trending?geo=${encodeURIComponent(geo)}&hl=en-US&hours=168&category=${catId}`;
     try {
       await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 25000 });
       await sleep(2200);
@@ -65,26 +82,30 @@ export async function collectTrendingNow4h(page, cfg, telemetry) {
         return out.slice(0, 20);
       });
 
-      if (rows.length > 0) {
-        telemetry.explore_ok++;
-        for (const r of rows) {
-          rawSignals.push({
-            source: 'trending_4h',
-            geo,
-            rawQuery: r.rawQuery,
-            breakdownTerms: r.breakdownTerms,
-            volumeLabel: r.volumeLabel,
-            spikeLabel: r.spikeLabel,
-            spikePct: parseSpikePct(r.spikeLabel),
-            startedAgoMinutes: parseStartedMinutes(r.startedLabel),
-            fetchedAt: new Date().toISOString(),
-          });
+        if (rows.length > 0) {
+          telemetry.explore_ok++;
+          for (const r of rows) {
+            rawSignals.push({
+              source: 'trending_4h',
+              categoryId: catId,
+              target: catTarget,
+              nicheSlug: catNicheSlug,
+              geo,
+              rawQuery: r.rawQuery,
+              breakdownTerms: r.breakdownTerms,
+              volumeLabel: r.volumeLabel,
+              spikeLabel: r.spikeLabel,
+              spikePct: parseSpikePct(r.spikeLabel),
+              startedAgoMinutes: parseStartedMinutes(r.startedLabel),
+              fetchedAt: new Date().toISOString(),
+            });
+          }
+        } else {
+          telemetry.explore_empty++;
         }
-      } else {
+      } catch {
         telemetry.explore_empty++;
       }
-    } catch {
-      telemetry.explore_empty++;
     }
   }
 
