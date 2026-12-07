@@ -74,6 +74,13 @@ async function queryTvmazeSearch(title) {
   return shows;
 }
 
+async function queryItunesMovie(title) {
+  const data = await fetchJson(
+    `https://itunes.apple.com/search?term=${encodeURIComponent(title)}&media=movie&limit=5`
+  );
+  return Array.isArray(data?.results) ? data.results : [];
+}
+
 async function queryWikipediaSummary(title) {
   const slug = title.split(' ').map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join('_');
   const data = await fetchJson(`https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(slug)}`);
@@ -136,10 +143,11 @@ export async function resolveEntity(signal) {
   if (cached) return cached;
 
   // Query 100% commercial-safe APIs: TVmaze (CC BY-SA 4.0), Wikidata (CC0), Wikipedia (CC BY-SA 4.0)
-  const [tvmazeShows, wiki, wdResults] = await Promise.all([
+  const [tvmazeShows, wiki, wdResults, itunesMovies] = await Promise.all([
     hints.hintType === 'movie' ? Promise.resolve([]) : queryTvmazeSearch(hints.cleanTitle),
     queryWikipediaSummary(hints.cleanTitle),
     queryWikidata(hints.cleanTitle),
+    hints.hintType === 'tv' ? Promise.resolve([]) : queryItunesMovie(hints.cleanTitle),
   ]);
 
   const titleMatches = (name) => {
@@ -174,7 +182,7 @@ export async function resolveEntity(signal) {
 
   if (isAwards) {
     result = { status: 'REJECT', rejectReason: 'awards' };
-  } else if ((isPersonWd || isPersonWiki) && !isFilmWiki && !isSeriesWd && !showNameMatches) {
+  } else if ((isPersonWd || isPersonWiki) && !isFilmWiki && !isSeriesWd) {
     result = { status: 'REJECT', rejectReason: 'person' };
   } else if (isGameWd && !isFilmWd && !isSeriesWd && !showNameMatches) {
     result = { status: 'REJECT', rejectReason: 'video_game' };
@@ -272,23 +280,37 @@ export async function resolveEntity(signal) {
     }
   }
 
-  // 5. Movie detection via Wikidata (CC0) + Wikipedia (CC BY-SA 4.0)
-  if (!result && (isFilmWd || hints.hintType === 'movie')) {
-    const filmHit = wdResults.find((x) => /\b(film|movie|franchise)\b/i.test(x.description || '')) || wdTop;
-    if (isFilmWd || filmHit) {
-      result = {
-        status: 'MATCH',
-        canonicalId: `wikidata:${filmHit?.id || normText(hints.cleanTitle).replace(/\s+/g, '-')}`,
-        category: 'movie',
-        title: wiki?.title || filmHit?.label || hints.cleanTitle,
-        originalLanguage: 'en',
-        originCountries: [],
-        releaseDate: hints.yearHint ? String(hints.yearHint) : '',
-        posterUrl: null,
-        overview: stripHtml(wiki?.extract || filmHit?.description || ''),
-        networks: ['Theatrical'],
-        hasRichMetadata: false,
-      };
+  // 5. Movie detection via iTunes Movie Search (free, official posters) + Wikidata/Wikipedia
+  if (!result) {
+    const itunesMatch = itunesMovies.find((m) => titleMatches(m.trackName || '')) || null;
+    if (itunesMatch || isFilmWd || hints.hintType === 'movie') {
+      const filmHit = wdResults.find((x) => /\b(film|movie|franchise)\b/i.test(x.description || '')) || wdTop;
+      if (itunesMatch || isFilmWd || filmHit) {
+        const poster = itunesMatch?.artworkUrl100
+          ? String(itunesMatch.artworkUrl100).replace(/100x100bb/i, '600x900bb')
+          : (wiki?.thumbnail?.source || null);
+        const overview = stripHtml(
+          itunesMatch?.longDescription || itunesMatch?.shortDescription || wiki?.extract || filmHit?.description || ''
+        );
+        const relDate = itunesMatch?.releaseDate
+          ? String(itunesMatch.releaseDate).slice(0, 10)
+          : (hints.yearHint ? String(hints.yearHint) : '');
+        result = {
+          status: 'MATCH',
+          canonicalId: itunesMatch
+            ? `itunes:movie:${itunesMatch.trackId}`
+            : `wikidata:${filmHit?.id || normText(hints.cleanTitle).replace(/\s+/g, '-')}`,
+          category: 'movie',
+          title: itunesMatch?.trackName || wiki?.title || filmHit?.label || hints.cleanTitle,
+          originalLanguage: 'en',
+          originCountries: itunesMatch?.country ? [itunesMatch.country] : [],
+          releaseDate: relDate,
+          posterUrl: poster,
+          overview,
+          networks: ['Theatrical'],
+          hasRichMetadata: Boolean(poster && overview.length >= 60),
+        };
+      }
     }
   }
 
