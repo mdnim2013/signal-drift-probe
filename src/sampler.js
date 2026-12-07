@@ -180,6 +180,27 @@ async function main() {
       userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
       locale: 'en-US',
     });
+    if (Array.isArray(remoteCfg?.session_cookies) && remoteCfg.session_cookies.length > 0) {
+      const mapSS = (s) => {
+        const v = String(s || '').toLowerCase();
+        if (v === 'no_restriction' || v === 'none') return 'None';
+        if (v === 'strict') return 'Strict';
+        return 'Lax';
+      };
+      const pwCookies = remoteCfg.session_cookies
+        .filter((c) => c && c.name && c.value)
+        .map((c) => ({
+          name: c.name,
+          value: c.value,
+          domain: c.domain || '.google.com',
+          path: c.path || '/',
+          secure: Boolean(c.secure || String(c.name).startsWith('__Secure-') || String(c.name).startsWith('__Host-')),
+          httpOnly: Boolean(c.httpOnly),
+          sameSite: mapSS(c.sameSite),
+          ...(c.expirationDate ? { expires: Number(c.expirationDate) } : {}),
+        }));
+      await context.addCookies(pwCookies).catch(() => {});
+    }
     const page = await context.newPage();
 
     await page.goto('https://trends.google.com/trends/?hl=en-US', {
