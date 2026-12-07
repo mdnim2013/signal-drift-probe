@@ -24,9 +24,8 @@ export async function collectTrendingNow4h(page, cfg, telemetry) {
   const rawSignals = [];
 
   for (const geo of geos) {
-    for (const catParam of ['', '&category=4']) {
-      await jitter();
-      const url = `https://trends.google.com/trending?geo=${encodeURIComponent(geo)}&hl=en-US&hours=4${catParam}`;
+    await jitter();
+    const url = `https://trends.google.com/trending?geo=${encodeURIComponent(geo)}&hl=en-US&hours=4&category=4`;
     try {
       await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 25000 });
       await sleep(2200);
@@ -86,7 +85,6 @@ export async function collectTrendingNow4h(page, cfg, telemetry) {
       }
     } catch {
       telemetry.explore_empty++;
-    }
     }
   }
 

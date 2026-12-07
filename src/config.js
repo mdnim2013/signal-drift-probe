@@ -31,7 +31,7 @@ export function loadConfig() {
     runnerKey: (process.env.RUNNER_KEY || `worker-${partitionId}`).trim(),
     debugMode: process.env.DEBUG_MODE === '1' || process.env.DEBUG_MODE === 'true',
     chromePath: (process.env.CHROME_PATH || '').trim(),
-    maxSeedsPerRun: Math.max(1, parseInt(process.env.MAX_SEEDS || '24', 10) || 24),
+    maxSeedsPerRun: Math.max(1, parseInt(process.env.MAX_SEEDS || '12', 10) || 12),
     fallbackSeeds: [
       { query: 'Artificial intelligence', type: 'topic', preferred_type: 'Field of study', niche_slug: 'ai-tech', pipeline: 'youtube_discovery' },
       { query: 'Korean drama', type: 'topic', preferred_type: 'Television genre', niche_slug: 'k-drama', pipeline: 'entertainment_radar' },

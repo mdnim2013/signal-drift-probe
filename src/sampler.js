@@ -37,19 +37,51 @@ function buildSeedQueue(remoteCfg, cfg) {
   const seeds = [];
   const seen = new Set();
 
-  // 1. Entertainment Radar seeds first (Job A: Top 10 Movies, K-Drama, Anime, Documentaries)
+  if (remoteCfg && Array.isArray(remoteCfg.niches)) {
+    for (const n of remoteCfg.niches) {
+      const nicheSlug = String(n.name || n.id || 'general')
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-|-$/g, '');
+      // 1. Niche itself as a Topic
+      if (n.name && !seen.has(`topic|${n.name.toLowerCase()}`)) {
+        seen.add(`topic|${n.name.toLowerCase()}`);
+        seeds.push({
+          query: n.name,
+          type: 'topic',
+          preferred_type: '',
+          niche_slug: nicheSlug,
+          pipeline: 'youtube_discovery',
+        });
+      }
+      // 2. Top keywords for this niche
+      for (const kw of (n.keywords || []).slice(0, 3)) {
+        const clean = String(kw || '').trim();
+        if (clean && !seen.has(`query|${clean.toLowerCase()}`)) {
+          seen.add(`query|${clean.toLowerCase()}`);
+          seeds.push({
+            query: clean,
+            type: 'query',
+            niche_slug: nicheSlug,
+            pipeline: 'youtube_discovery',
+          });
+        }
+      }
+    }
+  }
+
+  // Entertainment Radar seeds (distributed across partitions)
   const entSeeds = (remoteCfg && Array.isArray(remoteCfg.entertainment_seeds) && remoteCfg.entertainment_seeds.length)
     ? remoteCfg.entertainment_seeds
     : cfg.fallbackSeeds;
 
   entSeeds.forEach((s, idx) => {
-    if ((idx % cfg.totalPartitions) + 1 === cfg.partitionId || seeds.length < 3) {
-      const key = `${s.type || 'query'}|${String(s.mid || s.query || '').toLowerCase()}`;
-      if ((s.query || s.mid) && !seen.has(key)) {
+    if ((idx % cfg.totalPartitions) + 1 === cfg.partitionId || seeds.length < 4) {
+      const key = `${s.type || 'query'}|${String(s.query || '').toLowerCase()}`;
+      if (s.query && !seen.has(key)) {
         seen.add(key);
         seeds.push({
-          query: s.mid || s.query,
-          displayName: s.query || s.mid,
+          query: s.query,
           type: s.type === 'topic' ? 'topic' : 'query',
           preferred_type: s.preferred_type || '',
           niche_slug: s.niche_slug || 'movies',
@@ -58,44 +90,6 @@ function buildSeedQueue(remoteCfg, cfg) {
       }
     }
   });
-
-  // 2. Partitioned MECE Niches (Job B: Global + Regional discovery using verified trends_mid)
-  if (remoteCfg && Array.isArray(remoteCfg.niches)) {
-    remoteCfg.niches.forEach((n, idx) => {
-      if ((idx % cfg.totalPartitions) + 1 !== cfg.partitionId) return;
-      const nicheSlug = String(n.id || n.name || 'general')
-        .toLowerCase()
-        .replace(/[^a-z0-9]+/g, '-')
-        .replace(/^-|-$/g, '');
-      const seedTarget = n.trends_mid || n.name;
-      if (seedTarget && !seen.has(`topic|${seedTarget.toLowerCase()}`)) {
-        seen.add(`topic|${seedTarget.toLowerCase()}`);
-        seeds.push({
-          query: seedTarget,
-          displayName: n.name || seedTarget,
-          type: 'topic',
-          preferred_type: '',
-          niche_slug: nicheSlug,
-          pipeline: 'youtube_discovery',
-          geo: (n.region === 'regional' && n.region_code) ? n.region_code : 'GLOBAL',
-        });
-      }
-      for (const kw of (n.keywords || []).slice(0, 2)) {
-        const clean = String(kw || '').trim();
-        if (clean && !seen.has(`query|${clean.toLowerCase()}`)) {
-          seen.add(`query|${clean.toLowerCase()}`);
-          seeds.push({
-            query: clean,
-            displayName: clean,
-            type: 'query',
-            niche_slug: nicheSlug,
-            pipeline: 'youtube_discovery',
-            geo: (n.region === 'regional' && n.region_code) ? n.region_code : 'GLOBAL',
-          });
-        }
-      }
-    });
-  }
 
   if (seeds.length === 0) {
     return cfg.fallbackSeeds.slice(0, cfg.maxSeedsPerRun);
@@ -170,7 +164,6 @@ async function main() {
   const debugLog = { events: [], sampleErrors: [] };
   const signals = [];
   const remoteCfg = await fetchRemoteConfig(cfg);
-  telemetry.cookie_account_id = remoteCfg?.cookie_account_id || '';
   const isClean = createHygieneFilter(remoteCfg?.hygiene_blocklist || []);
   const seeds = buildSeedQueue(remoteCfg, cfg);
   telemetry.seeds_loaded = seeds.length;
@@ -186,44 +179,22 @@ async function main() {
       userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
       locale: 'en-US',
     });
-    if (Array.isArray(remoteCfg?.session_cookies) && remoteCfg.session_cookies.length > 0) {
-      const sanitizedCookies = remoteCfg.session_cookies.map((c) => {
-        let ss = c.sameSite || 'Lax';
-        if (typeof ss === 'string') {
-          const low = ss.toLowerCase();
-          ss = low === 'no_restriction' || low === 'none' ? 'None' : (low === 'strict' ? 'Strict' : 'Lax');
-        }
-        return {
-          name: c.name,
-          value: c.value,
-          domain: c.domain || '.google.com',
-          path: c.path || '/',
-          secure: Boolean(c.secure),
-          httpOnly: Boolean(c.httpOnly),
-          sameSite: ss,
-        };
-      });
-      await context.addCookies(sanitizedCookies).catch(() => {});
-      console.log(`[Sampler] Loaded ${sanitizedCookies.length} rotated Google session cookies (account=${remoteCfg.cookie_account_id || 'default'})`);
-    }
     const page = await context.newPage();
 
-    await page.goto('https://trends.google.com/explore?q=podcast&date=now%201-H&hl=en-US', {
+    await page.goto('https://trends.google.com/trends/explore?hl=en-US', {
       waitUntil: 'domcontentloaded',
       timeout: 30000,
     });
     await sleep(1500);
 
-    let abortedForRateLimit = false;
-    let consecutive429 = 0;
     const pageTitle = await page.title();
     if (/sorry|captcha|unusual traffic/i.test(pageTitle)) {
-      abortedForRateLimit = true;
       telemetry.bot_gate_hits++;
       telemetry.status = 'partial';
       telemetry.error_message = 'Bot gate detected on initial load; backed off.';
       debugLog.events.push({ type: 'bot_gate', title: pageTitle });
     } else {
+      let abortedForRateLimit = false;
 
       for (const seed of seeds) {
         if (abortedForRateLimit) break;
@@ -266,17 +237,11 @@ async function main() {
 
             if (expRes.status === 429) {
               telemetry.explore_429++;
-              consecutive429++;
-              await sleep(12000 + Math.floor(Math.random() * 6000));
-              if (consecutive429 >= 3) {
-                telemetry.status = 'partial';
-                telemetry.error_message = 'Rate limit 429 circuit breaker tripped; backed off cleanly.';
-                abortedForRateLimit = true;
-                break;
-              }
-              continue;
+              telemetry.status = 'partial';
+              telemetry.error_message = 'Rate limit 429 encountered; backed off cleanly.';
+              abortedForRateLimit = true;
+              break;
             }
-            consecutive429 = 0;
             if (expRes.status !== 200) {
               telemetry.explore_empty++;
               debugLog.sampleErrors.push({ seed: seed.query, geo, gprop, status: expRes.status });
@@ -385,8 +350,9 @@ async function main() {
 
     // Entertainment Discovery Pass (1h plain terms + 4h 3-region partition per shard)
     if (!abortedForRateLimit || process.argv.includes('--csv-dir')) {
-      const raw1h = await collectExplore1h(page, cfg, telemetry, remoteCfg?.probe_terms_1h || []);
-      const rawEnt = [...raw1h];
+      const raw1h = await collectExplore1h(page, cfg, telemetry);
+      const raw4h = await collectTrendingNow4h(page, cfg, telemetry);
+      const rawEnt = [...raw1h, ...raw4h];
       const resolved = [];
       for (const rs of rawEnt) {
         if (!isClean(rs.rawQuery)) continue;

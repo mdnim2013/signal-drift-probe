@@ -18,6 +18,13 @@ export const EXPLORE_1H_TERMS = [
   'trailer',
   'netflix',
   'movie',
+  'watch online',
+  'box office',
+  'k-drama',
+  'anime',
+  'web series',
+  'ott release',
+  'full movie',
 ];
 
 export const OTT_NETWORKS = [
