@@ -162,14 +162,19 @@ export async function resolveEntity(signal) {
 
   let result = null;
 
-  // 1. Person / Musician / Video Game / Non-video rejection (Wikidata CC0 + Wikipedia)
+  // 1. Person / Musician / Awards / Video Game / Non-video rejection (Wikidata CC0 + Wikipedia)
+  const wikiDescLower = String(wiki?.description || '').toLowerCase();
+  const isAwards = /\b(award|awards|ceremony|festival|honors)\b/i.test(wikiDescLower) || /\b(award|awards|ceremony)\b/i.test(wdTopDesc);
   const isPersonWd = p31List.includes('Q5') || /\b(actor|actress|singer|rapper|musician|record producer|songwriter|politician|footballer|cricketer|human)\b/i.test(wdTopDesc);
-  const isPersonWiki = /\b(actor|actress|singer|rapper|musician|politician|footballer|cricketer|youtuber)\b/i.test(wiki?.description || '');
+  const isPersonWiki = /\b(actor|actress|singer|rapper|musician|politician|footballer|cricketer|youtuber|film producer|filmmaker)\b/i.test(wikiDescLower);
   const isGameWd = p31List.includes('Q7889') || /\b(video game|action-adventure game)\b/i.test(wdTopDesc);
-  const isFilmWd = p31List.includes('Q11424') || wdResults.some((x) => /\b(film|movie)\b/i.test(x.description || '')) || /\b(film|movie)\b/i.test(wiki?.description || '');
-  const isSeriesWd = p31List.includes('Q5398426') || wdResults.some((x) => /\b(television series|web series|drama series)\b/i.test(x.description || '')) || /\b(television series|web series)\b/i.test(wiki?.description || '');
+  const isFilmWiki = /\b(film|movie)\b/i.test(wikiDescLower) && !isPersonWiki;
+  const isFilmWd = p31List.includes('Q11424') || isFilmWiki;
+  const isSeriesWd = p31List.includes('Q5398426') || (/\b(television series|web series)\b/i.test(wikiDescLower) && !isPersonWiki);
 
-  if ((isPersonWd || isPersonWiki) && !isFilmWd && !isSeriesWd && (!showNameMatches || hints.hintType === null)) {
+  if (isAwards) {
+    result = { status: 'REJECT', rejectReason: 'awards' };
+  } else if ((isPersonWd || isPersonWiki) && !isFilmWiki && !isSeriesWd && !showNameMatches) {
     result = { status: 'REJECT', rejectReason: 'person' };
   } else if (isGameWd && !isFilmWd && !isSeriesWd && !showNameMatches) {
     result = { status: 'REJECT', rejectReason: 'video_game' };
