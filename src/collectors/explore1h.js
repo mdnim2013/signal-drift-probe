@@ -74,8 +74,8 @@ export async function collectExplore1h(page, cfg, telemetry, remoteCfg = null) {
     4: [
       { term: 'kdrama', geo: '', category: 0, label: 'K-Drama' },
       { term: '/m/0740gt', geo: '', category: 0, label: 'K-Drama MID' },
-      { term: 'anime episode', geo: '', category: 0, label: 'Anime' },
-      { term: 'crunchyroll', geo: '', category: 0, label: 'Anime' },
+      { term: '/m/0jxy', geo: '', category: 0, label: 'Anime' },
+      { term: '/m/01w51m', geo: '', category: 0, label: 'Anime' },
       { term: 'korean drama', geo: '', category: 0, label: 'K-Drama' },
       { term: '/m/02cphr', geo: '', category: 0, label: 'TV & Web Series' },
       { term: '', geo: 'KR', category: 34, label: 'Korea Movies' },
