@@ -426,6 +426,26 @@ async function main() {
         const entity = await resolveEntity(rs);
         if (entity.status === 'MATCH') {
           resolved.push({ signal: rs, entity });
+        } else if (!['blocklist', 'generic_term', 'too_short'].includes(entity.dropReason || '')) {
+          signals.push({
+            pipeline: 'entertainment_radar',
+            entity_kind: 'query',
+            topic_mid: '',
+            entity_type: rs.source || 'explore_1h',
+            term: rs.rawQuery,
+            niche_slug: 'unmatched-entertainment',
+            gprop: 'web',
+            geo: rs.geo || 'WW',
+            time_window: rs.source === 'explore_1h' ? 'now 1-H' : 'now 4-H',
+            momentum_score: Math.min(90, (rs.spikePct || 0) >= 500 ? 75 : 50),
+            growth_pct: rs.spikePct || 0,
+            is_breakout: (rs.spikePct || 0) >= 500,
+            entertainment_format: '',
+            poster_url: '',
+            summary: '',
+            breakdown: (rs.breakdownTerms || []).slice(0, 8),
+            has_rich_meta: 0,
+          });
         }
       }
       const grouped = rankAndGroupEntities(resolved);
