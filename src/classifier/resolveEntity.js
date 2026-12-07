@@ -18,7 +18,7 @@ export function normalizeAndExtractHints(rawQuery, breakdownTerms = []) {
   if (!raw || NOISE_BLOCKLIST.test(raw)) {
     return { rejected: true, rejectReason: 'blocklist' };
   }
-  if (/^(film|films|movie|movies|cinema|bollywood|hollywood|netflix|disney|disney plus|prime video|trailer|trailers|box office|imdb)$/i.test(raw)) {
+  if (/^(film|films|movie|movies|cinema|bollywood|hollywood|netflix|disney|disney plus|prime video|trailer|trailers|box office|imdb|new|role|download|watch|full|hd|free|best|top|latest|upcoming|cast|story|ending|part|hindi|english|tamil|telugu|malayalam|kannada|korean|playtime|filmy|xsmb)$/i.test(raw)) {
     return { rejected: true, rejectReason: 'generic_term' };
   }
 
@@ -141,7 +141,7 @@ export async function resolveEntity(signal) {
     return { status: 'REJECT', rejectReason: hints.rejectReason };
   }
 
-  const cacheKey = `v2|${hints.cleanTitle}|${hints.hintType || ''}|${hints.hintOtt ? '1' : '0'}|${hints.yearHint || ''}`;
+  const cacheKey = `v3|${hints.cleanTitle}|${hints.hintType || ''}|${hints.hintOtt ? '1' : '0'}|${hints.yearHint || ''}`;
   const cached = getCachedEntity(cacheKey);
   if (cached) return cached;
 
@@ -287,12 +287,12 @@ export async function resolveEntity(signal) {
   // 5. Movie detection via iTunes Movie Search (free, official posters) + Wikidata/Wikipedia
   if (!result) {
     const itunesMatch = itunesMovies.find((m) => titleMatches(m.trackName || '')) || null;
-    if (itunesMatch || isFilmWd || hints.hintType === 'movie') {
-      const filmHit = wdResults.find((x) => /\b(film|movie|franchise)\b/i.test(x.description || '')) || wdTop;
-      if (itunesMatch || isFilmWd || filmHit) {
-        const poster = itunesMatch?.artworkUrl100
-          ? String(itunesMatch.artworkUrl100).replace(/100x100bb/i, '600x900bb')
-          : (wiki?.thumbnail?.source || null);
+    if (itunesMatch || isFilmWd) {
+      const filmHit = wdResults.find((x) => /\b(film|movie|franchise)\b/i.test(x.description || '')) || (isFilmWd ? wdTop : null);
+      const poster = itunesMatch?.artworkUrl100
+        ? String(itunesMatch.artworkUrl100).replace(/100x100bb/i, '600x900bb')
+        : (isFilmWiki && wiki?.thumbnail?.source ? wiki.thumbnail.source : null);
+      if ((itunesMatch || filmHit) && poster) {
         const overview = stripHtml(
           itunesMatch?.longDescription || itunesMatch?.shortDescription || wiki?.extract || filmHit?.description || ''
         );
