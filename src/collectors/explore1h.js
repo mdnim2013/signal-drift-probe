@@ -8,7 +8,7 @@ function stripXssi(text) {
   return JSON.parse(String(text || '').replace(/^\)\]\}',?\n?/, ''));
 }
 
-export async function collectExplore1h(page, cfg, telemetry) {
+export async function collectExplore1h(page, cfg, telemetry, remoteCfg = null) {
   const rawSignals = [];
 
   // Optional local --csv-dir ingestion mode
@@ -82,8 +82,27 @@ export async function collectExplore1h(page, cfg, telemetry) {
       { term: '', geo: 'JP', category: 34, label: 'Japan Movies' },
     ],
   };
+  const adminProbes = Array.isArray(remoteCfg?.probe_terms_1h)
+    ? remoteCfg.probe_terms_1h.filter((p) => p && p.enabled && p.term)
+    : [];
+  const adminEnt = adminProbes
+    .filter((p) => p.target === 'entertainment' || /\b(movie|film|trailer|cinema|bollywood|hollywood|drama|anime|series|ott|watch|episode|crunchyroll)\b/i.test(`${p.term} ${p.label} ${p.cat}`))
+    .map((p) => ({ term: String(p.term), geo: '', category: 0, target: 'entertainment', label: String(p.cat || p.label || 'Entertainment') }));
+  const adminYt = adminProbes
+    .filter((p) => p.target === 'youtube')
+    .map((p) => ({ term: String(p.term), geo: '', category: 0, target: 'youtube', label: String(p.cat || p.label || 'general') }));
+
   const pool = shardPools[cfg.partitionId] || EXPLORE_1H_PROBES;
-  const probes = [pool[hourBucket % pool.length]];
+  // On odd hours, if Admin has enabled custom/YouTube probes, Shard 4 & Shard 2 rotate them into Explore too
+  let chosen;
+  if ((hourBucket % 2 === 1) && cfg.partitionId === 4 && adminYt.length > 0) {
+    chosen = adminYt[hourBucket % adminYt.length];
+  } else if ((hourBucket % 2 === 1) && cfg.partitionId === 3 && adminEnt.length > 0) {
+    chosen = adminEnt[hourBucket % adminEnt.length];
+  } else {
+    chosen = pool[hourBucket % pool.length];
+  }
+  const probes = [chosen];
 
   for (const probe of probes) {
     const term = probe.term;
@@ -148,6 +167,8 @@ export async function collectExplore1h(page, cfg, telemetry) {
         seen.add(k);
         rawSignals.push({
           source: 'explore_1h',
+          target: probe.target || 'entertainment',
+          catLabel: probe.label || '',
           geo: probe.geo || 'WW',
           rawQuery: c.qText,
           breakdownTerms: [Number(probe.category) === 34 ? 'movie' : '', term || probe.label, c.topicType].filter(Boolean),

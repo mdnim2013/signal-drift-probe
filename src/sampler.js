@@ -217,7 +217,7 @@ async function main() {
       telemetry.error_message = 'Bot gate detected on initial load; backed off.';
       debugLog.events.push({ type: 'bot_gate', title: pageTitle });
     } else {
-      raw1h = await collectExplore1h(page, cfg, telemetry);
+      raw1h = await collectExplore1h(page, cfg, telemetry, remoteCfg);
 
       for (const seed of seeds) {
         if (abortedForRateLimit) break;
@@ -374,7 +374,7 @@ async function main() {
     // Entertainment Discovery Pass (4h 3-region partition + pre-collected 1h regional/global probes)
     {
       if (raw1h.length === 0 && process.argv.includes('--csv-dir')) {
-        raw1h = await collectExplore1h(page, cfg, telemetry);
+        raw1h = await collectExplore1h(page, cfg, telemetry, remoteCfg);
       }
       const raw4hAll = await collectTrendingNow4h(page, cfg, telemetry, remoteCfg);
       const raw4hEnt = [];
@@ -404,6 +404,25 @@ async function main() {
       const resolved = [];
       for (const rs of rawEnt) {
         if (!isClean(rs.rawQuery)) continue;
+        if (rs.target === 'youtube') {
+          const nicheSlug = String(rs.catLabel || 'general').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'general';
+          signals.push({
+            pipeline: 'youtube_discovery',
+            entity_kind: 'query',
+            topic_mid: '',
+            entity_type: 'explore_probe',
+            term: rs.rawQuery,
+            niche_slug: nicheSlug,
+            gprop: 'web',
+            geo: rs.geo || 'WW',
+            time_window: 'now 7-d',
+            momentum_score: Math.min(100, rs.spikePct >= 500 ? 85 : (rs.spikePct >= 200 ? 70 : 55)),
+            growth_pct: rs.spikePct || 0,
+            is_breakout: rs.spikePct >= 500,
+            related: (rs.breakdownTerms || []).slice(0, 6).map((t) => ({ term: t, growth_pct: 100, is_breakout: false })),
+          });
+          continue;
+        }
         const entity = await resolveEntity(rs);
         if (entity.status === 'MATCH') {
           resolved.push({ signal: rs, entity });
