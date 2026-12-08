@@ -77,6 +77,20 @@ async function queryTvmazeSearch(title) {
   return shows;
 }
 
+function isPersonBio(desc = '', extract = '') {
+  const combined = `${desc} ${extract}`;
+  if (/\b(actor|actress|singer|director|producer|screenwriter|filmmaker|musician|comedian|politician|youtuber|influencer|personality|cricketer|footballer|athlete)\b/i.test(desc)) {
+    return true;
+  }
+  if (/\b(is|was)\s+(?:an?|the)\s+[a-z\s-]{0,40}\b(actor|actress|singer|director|producer|screenwriter|filmmaker|musician|comedian|politician|youtuber|influencer|personality|cricketer|footballer|athlete)\b/i.test(combined)) {
+    return true;
+  }
+  if (/\bborn\s+(?:\d{1,2}\s+[A-Za-z]+\s+\d{4}|[A-Za-z]+\s+\d{1,2},?\s+\d{4}|\d{4})\b/i.test(combined)) {
+    return true;
+  }
+  return false;
+}
+
 async function queryWikipediaFilmSearch(title) {
   const u = `https://en.wikipedia.org/w/api.php?action=query&generator=search&gsrsearch=${encodeURIComponent(title + ' film')}&gsrlimit=5&prop=pageimages|extracts|description&pilicense=any&exintro=1&explaintext=1&pithumbsize=500&format=json`;
   const data = await fetchJson(u);
@@ -85,6 +99,7 @@ async function queryWikipediaFilmSearch(title) {
     const desc = p.description || '';
     const src = p.thumbnail?.source || '';
     if (!src || /\.svg(?:\?|$)/i.test(src)) return false;
+    if (isPersonBio(desc, p.extract || '')) return false;
     if (/\b(film festival|film series|franchise)\b/i.test(desc) || /\(film series\)/i.test(p.title || '')) return false;
     return /\b(film|movie)\b/i.test(desc);
   });
@@ -345,11 +360,15 @@ export async function resolveEntity(signal) {
       const cleanPageTitle = String(p.title || '').replace(/\s*\([^)]*\)\s*$/g, '').trim();
       return titleMatches(cleanPageTitle);
     }) || null;
-    if (itunesMatch || wikiFilmMatch || isFilmWd) {
-      const filmHit = wdResults.find((x) => /\b(film|movie|franchise)\b/i.test(x.description || '')) || (isFilmWd ? wdTop : null);
+    if (itunesMatch || wikiFilmMatch || (isFilmWd && !isPersonBio(wiki?.description || '', wiki?.extract || ''))) {
+      const filmHit = wdResults.find((x) => !isPersonBio(x.description || '', '') && /\b(film|movie|franchise)\b/i.test(x.description || ''))
+        || (isFilmWd && !isPersonBio(wdTop?.description || '', '') ? wdTop : null);
+      const wikiPoster = (!isPersonBio(wiki?.description || '', wiki?.extract || '') && isFilmWiki && wiki?.thumbnail?.source)
+        ? wiki.thumbnail.source
+        : null;
       const poster = itunesMatch?.artworkUrl100
         ? String(itunesMatch.artworkUrl100).replace(/100x100bb/i, '600x900bb')
-        : (wikiFilmMatch?.thumbnail?.source || (isFilmWiki && wiki?.thumbnail?.source ? wiki.thumbnail.source : null));
+        : (wikiFilmMatch?.thumbnail?.source || wikiPoster);
       if ((itunesMatch || wikiFilmMatch || filmHit) && poster) {
         const cleanWikiTitle = wikiFilmMatch?.title
           ? String(wikiFilmMatch.title).replace(/\s*\([^)]*(?:film|movie)[^)]*\)\s*$/i, '').trim()
