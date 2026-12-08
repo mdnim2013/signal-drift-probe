@@ -111,13 +111,15 @@ async function queryAnilistAnime(title) {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
       body: JSON.stringify({
-        query: 'query ($search: String) { Media(search: $search, type: ANIME, sort: POPULARITY_DESC) { id title { english romaji } description(asHtml: false) coverImage { large } startDate { year month day } } }',
+        query: 'query ($search: String) { Media(search: $search, type: ANIME, sort: POPULARITY_DESC) { id format episodes title { english romaji } description(asHtml: false) coverImage { large } startDate { year month day } } }',
         variables: { search: title },
       }),
     });
     if (!res.ok) return null;
     const j = await res.json();
-    return j?.data?.Media || null;
+    const m = j?.data?.Media || null;
+    if (!m || m.format === 'MUSIC') return null;
+    return m;
   } catch {
     return null;
   }
