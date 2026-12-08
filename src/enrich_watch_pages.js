@@ -82,9 +82,21 @@ async function fetchDuckDuckGoContext(browser, query) {
       timeout: 12000,
     }).catch(() => {});
     await page.waitForTimeout(1200);
-    return { answer: answer.slice(0, 900), entertainment };
+    const domSnippets = await page.evaluate(() => {
+      const snippets = Array.from(document.querySelectorAll('[data-result="snippet"], article [data-testid="result-snippet"]'))
+        .map((el) => (el.innerText || '').trim())
+        .filter((t) => t.length >= 40)
+        .slice(0, 3);
+      const news = Array.from(document.querySelectorAll('h3'))
+        .map((el) => (el.innerText || '').trim())
+        .filter((t) => t.length >= 25 && t.length <= 180)
+        .slice(0, 2);
+      return { snippets, news };
+    }).catch(() => ({ snippets: [], news: [] }));
+    const combinedSnippets = [...(domSnippets.news || []), ...(domSnippets.snippets || [])].join(' ').slice(0, 900);
+    return { answer: (answer || combinedSnippets).slice(0, 900), entertainment, snippets: domSnippets.snippets || [] };
   } catch {
-    return { answer: '', entertainment: null };
+    return { answer: '', entertainment: null, snippets: [] };
   } finally {
     if (ctx) await ctx.close().catch(() => {});
   }
