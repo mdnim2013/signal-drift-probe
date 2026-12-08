@@ -51,6 +51,45 @@ async function fetchYoutubeTranscript(videoId) {
   }
 }
 
+async function fetchDuckDuckGoContext(browser, query) {
+  if (!browser || !query) return { answer: '', entertainment: null };
+  let ctx = null;
+  try {
+    ctx = await browser.newContext({
+      userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+      locale: 'en-US',
+      viewport: { width: 1366, height: 860 },
+    });
+    const page = await ctx.newPage();
+    let answer = '';
+    let entertainment = null;
+    page.on('response', async (res) => {
+      const u = res.url();
+      if (u.includes('/qna.js') && res.status() === 200) {
+        try {
+          const j = await res.json();
+          if (j?.answer) answer = cleanText(String(j.answer).replace(/\*\*/g, ''));
+        } catch {}
+      } else if (u.includes('/entertainment.js') && res.status() === 200) {
+        try {
+          const j = await res.json();
+          if (Array.isArray(j?.results) && j.results[0]) entertainment = j.results[0];
+        } catch {}
+      }
+    });
+    await page.goto(`https://duckduckgo.com/?q=${encodeURIComponent(query)}&ia=web`, {
+      waitUntil: 'networkidle',
+      timeout: 12000,
+    }).catch(() => {});
+    await page.waitForTimeout(1200);
+    return { answer: answer.slice(0, 900), entertainment };
+  } catch {
+    return { answer: '', entertainment: null };
+  } finally {
+    if (ctx) await ctx.close().catch(() => {});
+  }
+}
+
 async function fetchGoogleContext(browser, query) {
   if (!browser || !query) return { overview: '', facts: '' };
   let ctx = null;
@@ -91,12 +130,23 @@ async function fetchGoogleContext(browser, query) {
   }
 }
 
-async function generateAnalystBrief(item, transcript, googleCtx) {
+async function generateAnalystBrief(item, transcript, googleCtx, ddgCtx) {
   const vph = Number(item.vph_delta || 0).toLocaleString('en-US');
   const views = Number(item.latest_views || 0).toLocaleString('en-US');
   const outlier = item.outlier_score ? `${Number(item.outlier_score).toFixed(1)}x` : 'high-velocity';
   const niche = item.niche_name || item.niche_slug || 'Trending';
   const channel = item.channel_name || 'this creator';
+  const ent = ddgCtx?.entertainment || null;
+  const entFacts = ent
+    ? [
+        ent.year ? `Year: ${ent.year}` : '',
+        Array.isArray(ent.genres) && ent.genres.length ? `Genres: ${ent.genres.join(', ')}` : '',
+        ent.runtime_minutes ? `Runtime: ${ent.runtime_minutes}m` : '',
+        ent.rating?.rating ? `IMDb: ${ent.rating.rating}/10 (${ent.rating.numberOfVotes || 0} votes)` : '',
+        ent.release_date ? `Release: ${ent.release_date}` : '',
+        ent.plot ? `Plot: ${ent.plot}` : '',
+      ].filter(Boolean).join(' | ')
+    : '';
 
   const prompt = [
     `Write a concise, factual 220-280 word editorial trend brief for WatchTop10 about this video.`,
@@ -105,6 +155,8 @@ async function generateAnalystBrief(item, transcript, googleCtx) {
     `Video Title: ${item.title}`,
     `Channel: ${channel} | Niche: ${niche}`,
     `Live Metrics: ${vph} views/hr, ${views} total views, ${outlier} channel outlier multiplier.`,
+    ddgCtx?.answer ? `Search QnA Answer: ${ddgCtx.answer}` : '',
+    entFacts ? `Structured Entertainment Data: ${entFacts}` : '',
     googleCtx.overview ? `Google Search Context: ${googleCtx.overview}` : '',
     googleCtx.facts ? `Knowledge Facts: ${googleCtx.facts}` : '',
     transcript ? `Video Transcript Excerpt: ${transcript.slice(0, 1600)}` : '',
@@ -149,7 +201,7 @@ async function generateAnalystBrief(item, transcript, googleCtx) {
     .filter((s) => s.length >= 35 && s.length <= 220)
     .slice(0, 4);
 
-  const contextPara = googleCtx.overview || googleCtx.facts || `${item.title} is drawing strong viewer demand across the ${niche} category as audiences search for timely coverage and reaction around this topic.`;
+  const contextPara = ddgCtx?.answer || googleCtx.overview || googleCtx.facts || ent?.plot || `${item.title} is drawing strong viewer demand across the ${niche} category as audiences search for timely coverage and reaction around this topic.`;
   const takeaways = sentences.length
     ? sentences.map((s) => `<li>${escapeHtml(s)}</li>`).join('')
     : `<li>Tracks active viewer momentum in the <strong>${escapeHtml(niche)}</strong> category at <strong>${escapeHtml(vph)} views/hr</strong>.</li><li>Outperforms typical upload velocity for <strong>${escapeHtml(channel)}</strong> by <strong>${escapeHtml(outlier)}</strong>.</li><li>Maintains strong watch-page engagement with <strong>${escapeHtml(views)}</strong> cumulative views.</li>`;
@@ -165,7 +217,7 @@ async function generateAnalystBrief(item, transcript, googleCtx) {
     `<p>Uploads that pair an immediately clear subject hook with focused pacing tend to hold higher click-through and early retention in <strong>${escapeHtml(niche)}</strong>. You can compare this release against today's top-ranked videos in the <a href="/niche/${encodeURIComponent(item.niche_slug || '')}/">${escapeHtml(niche)} live chart</a>.</p>`,
   ].join('\n');
 
-  return { html, source: googleCtx.overview ? 'google_ai_overview_telemetry' : 'transcript_telemetry' };
+  return { html, source: ddgCtx?.answer ? 'ddg_qna_telemetry' : (googleCtx.overview ? 'google_ai_overview_telemetry' : 'transcript_telemetry') };
 }
 
 async function main() {
@@ -198,11 +250,12 @@ async function main() {
 
   const results = [];
   for (const item of queue) {
-    const [transcript, googleCtx] = await Promise.all([
+    const [transcript, googleCtx, ddgCtx] = await Promise.all([
       fetchYoutubeTranscript(item.video_id),
       fetchGoogleContext(browser, item.title),
+      fetchDuckDuckGoContext(browser, item.title),
     ]);
-    const brief = await generateAnalystBrief(item, transcript, googleCtx);
+    const brief = await generateAnalystBrief(item, transcript, googleCtx, ddgCtx);
     results.push({
       post_id: item.post_id,
       title: item.title,
