@@ -6,6 +6,7 @@ import { createHygieneFilter } from './hygiene_filter.js';
 import { resolveTopicMid, stripXssi } from './entity_map.js';
 import { collectTrendingNow4h } from './collectors/trendingNow4h.js';
 import { collectExplore1h } from './collectors/explore1h.js';
+import { probeGoogleAiOverviews } from './collectors/googleAiOverview.js';
 import { resolveEntity } from './classifier/resolveEntity.js';
 import { flushCache } from './classifier/cache.js';
 import { rankAndGroupEntities } from './scoring/ranker.js';
@@ -452,6 +453,17 @@ async function main() {
       const grouped = rankAndGroupEntities(resolved);
       for (const g of grouped) {
         signals.push(g);
+      }
+      if (!abortedForRateLimit && signals.length > 0 && Array.isArray(remoteCfg?.session_cookies) && remoteCfg.session_cookies.length > 0) {
+        const aioStats = await probeGoogleAiOverviews(page, signals, {
+          maxProbes: 3,
+          accountId: telemetry.cookie_account_id || '',
+        });
+        telemetry.ai_overviews_probed = aioStats.probed;
+        telemetry.ai_overviews_ok = aioStats.ok;
+        if (aioStats.captcha) {
+          telemetry.bot_gate_hits = (telemetry.bot_gate_hits || 0) + 1;
+        }
       }
       flushCache();
     }
