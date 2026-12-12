@@ -189,7 +189,7 @@ export async function resolveEntity(signal) {
     return { status: 'REJECT', rejectReason: hints.rejectReason };
   }
 
-  const cacheKey = `v6|${hints.cleanTitle}|${hints.hintType || ''}|${hints.hintOtt ? '1' : '0'}|${hints.yearHint || ''}`;
+  const cacheKey = `v7|${hints.cleanTitle}|${hints.hintType || ''}|${hints.hintOtt ? '1' : '0'}|${hints.yearHint || ''}`;
   const cached = getCachedEntity(cacheKey);
   if (cached) return cached;
 
@@ -254,7 +254,10 @@ export async function resolveEntity(signal) {
     if (isKoreanWiki || isKoreanTvmaze) {
       const net = bestShow?.webChannel?.name || bestShow?.network?.name || (hints.hintOtt ? 'Netflix' : 'Viki');
       const overview = stripHtml(bestShow?.summary || wiki?.extract || '');
-      const poster = bestShow?.image?.original || bestShow?.image?.medium || null;
+      const wikiThumb = (wiki?.thumbnail?.source && !/\.svg(?:\?|$)/i.test(wiki.thumbnail.source) && !isPersonBio(wiki?.description || '', wiki?.extract || ''))
+        ? wiki.thumbnail.source
+        : null;
+      const poster = bestShow?.image?.original || bestShow?.image?.medium || wikiThumb;
       result = {
         status: 'MATCH',
         canonicalId: bestShow ? `tvmaze:${bestShow.id}` : `wikidata:${wdTop?.id || normText(wiki.title).replace(/\s+/g, '-')}`,
@@ -323,7 +326,10 @@ export async function resolveEntity(signal) {
       const hasWebChannel = Boolean(bestShow.webChannel?.name);
       const netName = bestShow.webChannel?.name || bestShow.network?.name || '';
       const isOtt = hasWebChannel || hints.hintOtt || OTT_NETWORKS.some((n) => netName.toLowerCase().includes(n.toLowerCase()));
-      const poster = bestShow.image?.original || bestShow.image?.medium || null;
+      const wikiThumb = (wiki?.thumbnail?.source && !/\.svg(?:\?|$)/i.test(wiki.thumbnail.source) && !isPersonBio(wiki?.description || '', wiki?.extract || ''))
+        ? wiki.thumbnail.source
+        : null;
+      const poster = bestShow.image?.original || bestShow.image?.medium || wikiThumb;
       const overview = stripHtml(bestShow.summary || '');
       result = {
         status: 'MATCH',
@@ -339,6 +345,10 @@ export async function resolveEntity(signal) {
         hasRichMetadata: Boolean(poster && overview.length >= 60),
       };
     } else if (isSeriesWd && !/\b(reality|talent|singing|competition|documentary|talk show|game show|news|music)\b/i.test(wikiDesc)) {
+      const wikiThumb = (wiki?.thumbnail?.source && !/\.svg(?:\?|$)/i.test(wiki.thumbnail.source) && !isPersonBio(wiki?.description || '', wiki?.extract || ''))
+        ? wiki.thumbnail.source
+        : null;
+      const overview = stripHtml(wiki?.extract || '');
       result = {
         status: 'MATCH',
         canonicalId: `wikidata:${wdTop?.id || normText(hints.cleanTitle).replace(/\s+/g, '-')}`,
@@ -347,10 +357,10 @@ export async function resolveEntity(signal) {
         originalLanguage: 'en',
         originCountries: [],
         releaseDate: hints.yearHint ? String(hints.yearHint) : '',
-        posterUrl: null,
-        overview: stripHtml(wiki?.extract || ''),
+        posterUrl: wikiThumb,
+        overview,
         networks: hints.hintOtt ? ['Netflix'] : [],
-        hasRichMetadata: false,
+        hasRichMetadata: Boolean(wikiThumb && overview.length >= 60),
       };
     }
   }

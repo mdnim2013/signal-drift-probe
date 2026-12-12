@@ -383,15 +383,15 @@ async function main() {
         if (rs.target === 'youtube') {
           signals.push({
             pipeline: 'youtube_discovery',
-            entity_kind: 'query',
-            topic_mid: '',
-            entity_type: `trending_cat_${rs.categoryId || 0}`,
+            entity_kind: rs.entityKind || 'query',
+            topic_mid: rs.topicMid || '',
+            entity_type: rs.entityType || `trending_cat_${rs.categoryId || 0}`,
             term: rs.rawQuery,
             niche_slug: rs.nicheSlug || 'general',
-            gprop: 'web',
+            gprop: rs.gprop || 'web',
             geo: rs.geo || 'US',
-            time_window: 'now 7-d',
-            momentum_score: Math.min(100, rs.spikePct >= 500 ? 85 : (rs.spikePct >= 200 ? 70 : 55)),
+            time_window: rs.timeWindow || 'now 4-H',
+            momentum_score: Math.min(100, rs.spikePct >= 500 ? 88 : (rs.spikePct >= 200 ? 74 : 58)),
             growth_pct: rs.spikePct || 0,
             is_breakout: rs.spikePct >= 500,
             related: (rs.breakdownTerms || []).slice(0, 6).map((t) => ({ term: t, growth_pct: 100, is_breakout: false })),
@@ -408,15 +408,15 @@ async function main() {
           const nicheSlug = String(rs.catLabel || 'general').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'general';
           signals.push({
             pipeline: 'youtube_discovery',
-            entity_kind: 'query',
-            topic_mid: '',
-            entity_type: 'explore_probe',
+            entity_kind: rs.entityKind || 'query',
+            topic_mid: rs.topicMid || '',
+            entity_type: rs.entityType || rs.lane || 'explore_probe',
             term: rs.rawQuery,
             niche_slug: nicheSlug,
-            gprop: 'web',
+            gprop: rs.gprop || 'web',
             geo: rs.geo || 'WW',
-            time_window: 'now 7-d',
-            momentum_score: Math.min(100, rs.spikePct >= 500 ? 85 : (rs.spikePct >= 200 ? 70 : 55)),
+            time_window: rs.timeWindow || 'now 1-H',
+            momentum_score: Math.min(100, rs.spikePct >= 500 ? 90 : (rs.spikePct >= 200 ? 75 : 58)),
             growth_pct: rs.spikePct || 0,
             is_breakout: rs.spikePct >= 500,
             related: (rs.breakdownTerms || []).slice(0, 6).map((t) => ({ term: t, growth_pct: 100, is_breakout: false })),
@@ -426,18 +426,19 @@ async function main() {
         const entity = await resolveEntity(rs);
         if (entity.status === 'MATCH') {
           resolved.push({ signal: rs, entity });
-        } else if (!['blocklist', 'generic_term', 'too_short'].includes(entity.dropReason || '')) {
+        } else if (!['blocklist', 'generic_term', 'too_short', 'person', 'awards', 'video_game'].includes(entity.rejectReason || '')) {
+          const fallbackSlug = String(rs.catLabel || 'movies-tv-animation').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'movies-tv-animation';
           signals.push({
             pipeline: 'entertainment_radar',
-            entity_kind: 'query',
-            topic_mid: '',
-            entity_type: rs.source || 'explore_1h',
+            entity_kind: rs.entityKind || 'query',
+            topic_mid: rs.topicMid || '',
+            entity_type: rs.entityType || rs.lane || rs.source || 'explore_1h',
             term: rs.rawQuery,
-            niche_slug: 'unmatched-entertainment',
-            gprop: 'web',
+            niche_slug: fallbackSlug,
+            gprop: rs.gprop || 'web',
             geo: rs.geo || 'WW',
-            time_window: rs.source === 'explore_1h' ? 'now 1-H' : 'now 4-H',
-            momentum_score: Math.min(90, (rs.spikePct || 0) >= 500 ? 75 : 50),
+            time_window: rs.timeWindow || (rs.source === 'explore_1h' ? 'now 1-H' : 'now 4-H'),
+            momentum_score: Math.min(92, (rs.spikePct || 0) >= 500 ? 80 : 55),
             growth_pct: rs.spikePct || 0,
             is_breakout: (rs.spikePct || 0) >= 500,
             entertainment_format: '',
