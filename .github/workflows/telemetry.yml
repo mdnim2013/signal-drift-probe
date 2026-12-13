@@ -3,7 +3,7 @@ name: Telemetry Sampler
 on:
   schedule:
     # Staggered 2-hour schedule (override minute per shard: 07, 23, 39, 53)
-    - cron: '07 */2 * * *'
+    - cron: '03,33 * * * *'
   workflow_dispatch:
     inputs:
       partition_id:
