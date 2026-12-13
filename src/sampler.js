@@ -172,13 +172,17 @@ async function main() {
   let browser;
   let abortedForRateLimit = false;
   try {
-    const launchOpts = { headless: true };
+    const launchOpts = {
+      headless: true,
+      args: ['--disable-blink-features=AutomationControlled', '--no-sandbox'],
+    };
     if (cfg.chromePath && fs.existsSync(cfg.chromePath)) {
       launchOpts.executablePath = cfg.chromePath;
     }
     browser = await chromium.launch(launchOpts);
     const context = await browser.newContext({
-      userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+      viewport: { width: 1440, height: 900 },
+      userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36',
       locale: 'en-US',
     });
     if (Array.isArray(remoteCfg?.session_cookies) && remoteCfg.session_cookies.length > 0) {
@@ -203,6 +207,9 @@ async function main() {
       await context.addCookies(pwCookies).catch(() => {});
     }
     const page = await context.newPage();
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, 'webdriver', { get: () => undefined });
+    });
 
     await page.goto('https://trends.google.com/trends/?hl=en-US', {
       waitUntil: 'domcontentloaded',
@@ -461,9 +468,7 @@ async function main() {
         });
         telemetry.ai_overviews_probed = aioStats.probed;
         telemetry.ai_overviews_ok = aioStats.ok;
-        if (aioStats.captcha) {
-          telemetry.bot_gate_hits = (telemetry.bot_gate_hits || 0) + 1;
-        }
+        telemetry.ai_overviews_captcha = Boolean(aioStats.captcha);
       }
       flushCache();
     }
