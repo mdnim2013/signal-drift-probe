@@ -2,7 +2,7 @@ name: Telemetry Sampler
 
 on:
   schedule:
-    # Staggered 2-hour schedule (override minute per shard: 07, 23, 39, 53)
+    # Runs every 30 minutes (stagger per shard repo if desired)
     - cron: '03,33 * * * *'
   workflow_dispatch:
     inputs:
@@ -13,11 +13,11 @@ on:
       time_window:
         description: 'Time window (now 4-H, now 1-d, now 7-d)'
         required: false
-        default: 'now 1-H'
+        default: 'now 1-d'
       geos:
         description: 'Comma-separated geos (GLOBAL,US,IN,GB,KR)'
         required: false
-        default: 'GLOBAL'
+        default: 'GLOBAL,US,IN'
       gprops:
         description: 'Comma-separated properties (youtube,web)'
         required: false
@@ -28,9 +28,12 @@ on:
         required: false
         default: false
 
+permissions:
+  contents: read
+
 concurrency:
   group: telemetry-sampler-${{ github.repository }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   sample:
@@ -38,25 +41,25 @@ jobs:
     timeout-minutes: 6
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 1
           persist-credentials: false
 
       - name: Setup Node.js 20
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 20
 
       - name: Install Dependencies
         run: |
-          npm install --omit=dev --silent --no-audit --no-fund
+          npm ci --omit=dev --silent --no-audit --no-fund
           if [ ! -f /usr/bin/google-chrome ]; then
             npx playwright install chromium
           fi
 
       - name: Restore Entity Cache
-        uses: actions/cache@v4
+        uses: actions/cache@0c907a75c2c80ebcb7f088228285e798b750cf8f # v4
         with:
           path: .cache
           key: entity-cache-${{ github.repository }}-${{ hashFiles('package-lock.json') }}
@@ -69,8 +72,8 @@ jobs:
           INGEST_KEY: ${{ secrets.INGEST_KEY }}
           PARTITION_ID: ${{ inputs.partition_id || '1' }}
           TOTAL_PARTITIONS: '4'
-          TIME_WINDOW: ${{ inputs.time_window || 'now 1-H' }}
-          GEOS: ${{ inputs.geos || 'GLOBAL' }}
+          TIME_WINDOW: ${{ inputs.time_window || 'now 1-d' }}
+          GEOS: ${{ inputs.geos || 'GLOBAL,US,IN' }}
           GPROPS: ${{ inputs.gprops || 'youtube,web' }}
           RUNNER_KEY: ${{ github.event.repository.name || 'swarm-worker' }}
           DEBUG_MODE: ${{ inputs.debug_mode && '1' || '0' }}
@@ -79,7 +82,7 @@ jobs:
 
       - name: Upload Sanitized Debug Report
         if: failure() || inputs.debug_mode == true
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: telemetry-debug-${{ github.run_id }}
           path: debug_artifacts/

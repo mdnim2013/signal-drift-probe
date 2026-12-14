@@ -78,34 +78,32 @@ export function getPartitionRegions(partitionId = 1, totalPartitions = 4) {
   return TRENDING_REGIONS.filter((_, idx) => (idx % tot) + 1 === pid);
 }
 
-// Empirically verified 4/5 & 5/5 Pure Tier-1 binary state-change triggers (zero Tier-B geo-skew traps)
-// Runs on now 1-H / now 4-H in US, GB, CA, AU to capture first-hour zero-competition surges.
+// High-intent Entertainment, OTT, K-Drama, Anime & YouTube Creator breakout triggers
+// Strictly AdSense & topical-authority safe (zero e-commerce scam/legit, aviation outage, or YMYL probes).
 export const TIER1_STATE_CHANGE_TRIGGERS = {
   1: [
-    { term: 'legit', geo: 'US', category: 0, target: 'youtube', label: 'Tech & Consumer Alerts' },
-    { term: 'scam', geo: 'AU', category: 0, target: 'youtube', label: 'Tech & Consumer Alerts' },
-    { term: 'recall', geo: 'CA', category: 0, target: 'youtube', label: 'World News & Geopolitics' },
-    { term: 'hacked', geo: 'AU', category: 0, target: 'youtube', label: 'AI Tools, Models & Robotics' },
+    { term: 'official trailer', geo: 'US', category: 34, target: 'entertainment', label: 'Official Trailers & Cinema' },
+    { term: 'ott release date', geo: 'IN', category: 34, target: 'entertainment', label: 'Movies & Trailers' },
+    { term: 'ending explained', geo: 'US', category: 34, target: 'entertainment', label: 'Movie Recaps & Explained' },
+    { term: 'box office', geo: 'US', category: 34, target: 'entertainment', label: 'Official Trailers & Cinema' },
   ],
   2: [
-    { term: 'restock', geo: 'US', category: 0, target: 'youtube', label: 'AAA & Open-World Games' },
-    { term: 'in stock', geo: 'US', category: 0, target: 'youtube', label: 'AAA & Open-World Games' },
-    { term: 'delisted', geo: 'US', category: 0, target: 'youtube', label: 'AAA & Open-World Games' },
-    { term: 'waitlist', geo: 'US', category: 0, target: 'youtube', label: 'Music & Live Performances' },
+    { term: 'k-drama', geo: 'KR', category: 34, target: 'entertainment', label: 'TV Series & Global Dramas' },
+    { term: 'netflix series', geo: 'US', category: 34, target: 'entertainment', label: 'TV Series & Global Dramas' },
+    { term: 'web series', geo: 'IN', category: 34, target: 'entertainment', label: 'TV Series & Global Dramas' },
+    { term: 'season 2', geo: 'US', category: 34, target: 'entertainment', label: 'TV Series & Global Dramas' },
   ],
   3: [
-    { term: 'layoffs', geo: 'US', category: 0, target: 'youtube', label: 'Personal Finance & Investing' },
-    { term: 'bankruptcy', geo: 'US', category: 0, target: 'youtube', label: 'Personal Finance & Investing' },
-    { term: 'rate cut', geo: 'US', category: 0, target: 'youtube', label: 'Personal Finance & Investing' },
-    { term: 'recession', geo: 'AU', category: 0, target: 'youtube', label: 'Personal Finance & Investing' },
+    { term: 'anime', geo: 'JP', category: 34, target: 'entertainment', label: 'Anime & Manga' },
+    { term: 'crunchyroll', geo: 'US', category: 34, target: 'entertainment', label: 'Anime & Manga' },
+    { term: 'ai tools', geo: 'US', category: 5, target: 'youtube', label: 'AI Tools, Models & Robotics' },
+    { term: 'game trailer', geo: 'US', category: 8, target: 'youtube', label: 'AAA & Open-World Games' },
   ],
   4: [
-    { term: 'cancelled', geo: 'GB', category: 0, target: 'entertainment', label: 'Movies, TV & Animation' },
-    { term: 'discontinued', geo: 'US', category: 0, target: 'youtube', label: 'Tech & Consumer Alerts' },
-    { term: 'shutting down', geo: 'US', category: 0, target: 'youtube', label: 'Tech & Consumer Alerts' },
-    { term: 'banned', geo: 'GB', category: 0, target: 'youtube', label: 'World News & Geopolitics' },
-    { term: 'power outage', geo: 'CA', category: 0, target: 'youtube', label: 'World News & Geopolitics' },
-    { term: 'ground stop', geo: 'US', category: 0, target: 'youtube', label: 'Travel & World Destinations' },
+    { term: 'where to watch', geo: 'US', category: 34, target: 'entertainment', label: 'Movies, TV & Animation' },
+    { term: 'youtube drama', geo: 'US', category: 0, target: 'youtube', label: 'Commentary, Reactions & Drama' },
+    { term: 'podcast clip', geo: 'US', category: 0, target: 'youtube', label: 'Video Podcasts & Interviews' },
+    { term: 'trailer breakdown', geo: 'GB', category: 34, target: 'entertainment', label: 'Movie Recaps & Explained' },
   ],
 };
 
@@ -147,7 +145,7 @@ export const OTT_NETWORKS = [
 ];
 
 export const NOISE_BLOCKLIST =
-  /\b(trailer for sale|bring a trailer|xbox series|steel series|casino|cruks|inloggen|accedi|plans|login|sign in|customer service|stock price|ic3 review|porn|xxx|nsfw|onlyfans|torrent|apk mod|sambad|dear lottery|kerala lottery|thai lottery)\b/i;
+  /\b(trailer for sale|bring a trailer|xbox series|steel series|casino|cruks|inloggen|accedi|plans|login|sign in|customer service|stock price|ic3 review|porn|xxx|nsfw|onlyfans|torrent|magnet|camrip|hdrip|dvdrip|123movies|fmovies|filmyzilla|vegamovies|hdhub4u|mp4moviez|tamil\s*rockers|movie\s*rulz|bolly4u|ibomma|soap2day|katmoviehd|isaimini|tamilyogi|free movie|full movie|watch free online|movie download|apk mod|mod apk|sambad|dear lottery|kerala lottery|thai lottery|tvcm|ground stop|power outage|superannuation|lunch box|drop box|near me)\b/i;
 
 export const WRAPPER_PATTERNS = [
   /\bwhere to watch\b/gi,

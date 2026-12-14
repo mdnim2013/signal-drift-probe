@@ -5,9 +5,12 @@ on:
     - cron: '17 */6 * * *'
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 concurrency:
   group: editorial-enrichment-${{ github.repository }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   enrich:
@@ -15,18 +18,18 @@ jobs:
     timeout-minutes: 5
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 1
           persist-credentials: false
 
       - name: Setup Node.js 20
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 20
 
       - name: Install Dependencies
-        run: npm install --omit=dev --silent --no-audit --no-fund
+        run: npm ci --omit=dev --silent --no-audit --no-fund
 
       - name: Run Watch Page Enrichment
         env:

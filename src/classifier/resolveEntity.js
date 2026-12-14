@@ -18,7 +18,7 @@ export function normalizeAndExtractHints(rawQuery, breakdownTerms = []) {
   if (!raw || NOISE_BLOCKLIST.test(raw)) {
     return { rejected: true, rejectReason: 'blocklist' };
   }
-  if (/^(film|films|movie|movies|cinema|bollywood|hollywood|netflix|disney|disney plus|prime video|trailer|trailers|box office|imdb|new|role|download|watch|full|hd|free|best|top|latest|upcoming|cast|story|ending|part|hindi|english|tamil|telugu|malayalam|kannada|korean|playtime|filmy|xsmb|pelicula|película|pelikula)$/i.test(raw)) {
+  if (/^(film|films|movie|movies|cinema|bollywood|hollywood|netflix|disney|disney plus|prime video|trailer|trailers|box office|imdb|new|role|download|watch|full|hd|free|best|top|latest|upcoming|cast|story|ending|part|hindi|english|tamil|telugu|malayalam|kannada|korean|playtime|filmy|xsmb|pelicula|película|pelikula|drama|doomsday|scene|series|anime|show|episode|video|tvcm)$/i.test(raw)) {
     return { rejected: true, rejectReason: 'generic_term' };
   }
 
@@ -118,7 +118,10 @@ async function queryAnilistAnime(title) {
     if (!res.ok) return null;
     const j = await res.json();
     const m = j?.data?.Media || null;
-    if (!m || m.format === 'MUSIC') return null;
+    if (!m || (['MUSIC', 'SPECIAL', 'OVA', 'ONA'].includes(m.format) && (m.episodes || 0) <= 1)) return null;
+    const tAll = `${m.title?.english || ''} ${m.title?.romaji || ''} ${m.description || ''}`;
+    if (/\b(tvcm|commercial|advertisement)\b/i.test(tAll)) return null;
+    if (m.startDate?.year && m.startDate.year < 2015 && (m.episodes || 0) < 12) return null;
     return m;
   } catch {
     return null;
@@ -210,7 +213,18 @@ export async function resolveEntity(signal) {
   };
   const excludedTvTypes = ['Talk Show', 'Reality', 'Game Show', 'News', 'Documentary', 'Variety', 'Sports', 'Music'];
   const rankedShows = [...tvmazeShows]
-    .filter((s) => titleMatches(s.name) && !excludedTvTypes.includes(s.type) && !(s.genres || []).some((g) => ['Music', 'Documentary', 'News', 'Talk Show', 'Reality'].includes(g)))
+    .filter((s) => {
+      if (!titleMatches(s.name)) return false;
+      if (excludedTvTypes.includes(s.type)) return false;
+      if ((s.genres || []).some((g) => ['Music', 'Documentary', 'News', 'Talk Show', 'Reality'].includes(g))) return false;
+      // Prevent stale pre-2016 ended cartoons/low-weight spin-offs (e.g. Spaceballs: The Animated Series 2008)
+      // while preserving major modern franchises that aired into recent years (e.g. Attack on Titan ended 2023)
+      const endYr = s.ended ? parseInt(s.ended.slice(0, 4), 10) : (s.premiered ? parseInt(s.premiered.slice(0, 4), 10) : 0);
+      if (s.status === 'Ended' && endYr > 1900 && endYr < 2016 && (Number(s.weight || 0) < 85 || /animated series/i.test(s.name || ''))) {
+        return false;
+      }
+      return true;
+    })
     .sort((a, b) => scoreTvmazeShow(b, hints) - scoreTvmazeShow(a, hints));
   const bestShow = rankedShows[0] || null;
   const showNameMatches = Boolean(bestShow);

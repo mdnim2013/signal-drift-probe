@@ -42,7 +42,7 @@ export async function collectTrendingNow4h(page, cfg, telemetry, remoteCfg = nul
     const catNicheSlug = catObj.niche_slug || 'general';
     for (const geo of geos) {
       await jitter();
-      const url = `https://trends.google.com/trending?geo=${encodeURIComponent(geo)}&hl=en-US&hours=168&category=${catId}`;
+      const url = `https://trends.google.com/trending?geo=${encodeURIComponent(geo)}&hl=en-US&hours=24&category=${catId}`;
     try {
       await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 25000 });
       await sleep(2200);

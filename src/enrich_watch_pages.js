@@ -195,16 +195,16 @@ async function generateAnalystBrief(item, transcript, pulseB, pulseA, headlines)
 
   const prompt = [
     `Write a concise, factual 220-280 word editorial trend brief for WatchTop10 about this video.`,
-    `Tone: plainspoken human media analyst. Never use clichés like "delve into", "in today's fast-paced", "testament to", "let's dive in", "game-changer", or "tapestry".`,
+    `Tone: plainspoken human media analyst. Never copy sentences verbatim from search snippets, never include store/retail ads or promotional calls to action, and never use clichés like "delve into", "in today's fast-paced", "testament to", "let's dive in", "game-changer", or "tapestry".`,
     `Output clean HTML using only <h3>, <p>, <ul>, <li>, <strong>.`,
     `Video Title: ${item.title}`,
     `Channel: ${channel} | Niche: ${niche}`,
     `Live Metrics: ${vph} views/hr, ${views} total views, ${outlier} channel outlier multiplier.`,
-    pulseA?.answer ? `Search Summary: ${pulseA.answer}` : '',
+    pulseA?.answer ? `Reference Context (rewrite in original prose only): ${pulseA.answer}` : '',
     entFacts ? `Structured Metadata: ${entFacts}` : '',
     headlines?.length ? `Related News Headlines: ${headlines.join(' ; ')}` : '',
-    pulseB?.overview ? `Overview Context: ${pulseB.overview}` : '',
-    pulseB?.facts ? `Reference Facts: ${pulseB.facts}` : '',
+    pulseB?.overview ? `Overview Context (rewrite in original prose only): ${pulseB.overview}` : '',
+    pulseB?.facts ? `Reference Facts (rewrite in original prose only): ${pulseB.facts}` : '',
     transcript ? `Video Transcript Excerpt: ${transcript.slice(0, 1600)}` : '',
   ].filter(Boolean).join('\n');
 
@@ -240,31 +240,9 @@ async function generateAnalystBrief(item, transcript, pulseB, pulseA, headlines)
     } catch {}
   }
 
-  const sentences = (transcript || '')
-    .split(/(?<=[.!?])\s+/)
-    .map((s) => s.trim())
-    .filter((s) => s.length >= 35 && s.length <= 220)
-    .slice(0, 4);
-
-  const contextPara = pulseA?.answer || pulseB?.overview || pulseB?.facts || ent?.plot || `${item.title} is drawing strong viewer demand across the ${niche} category as audiences search for timely coverage and reaction around this topic.`;
-  const newsBullets = (headlines || []).map((h) => `<li><strong>In the News:</strong> ${escapeHtml(h)}</li>`).join('');
-  const takeaways = sentences.length
-    ? sentences.map((s) => `<li>${escapeHtml(s)}</li>`).join('')
-    : `<li>Tracks active viewer momentum in the <strong>${escapeHtml(niche)}</strong> category at <strong>${escapeHtml(vph)} views/hr</strong>.</li><li>Outperforms typical upload velocity for <strong>${escapeHtml(channel)}</strong> by <strong>${escapeHtml(outlier)}</strong>.</li><li>Maintains strong watch-page engagement with <strong>${escapeHtml(views)}</strong> cumulative views.</li>`;
-
-  const html = [
-    `<h3>Why It Is Trending Right Now</h3>`,
-    `<p><strong>${escapeHtml(item.title)}</strong> from <strong>${escapeHtml(channel)}</strong> is currently accelerating in the <strong>${escapeHtml(niche)}</strong> category, averaging <strong>${escapeHtml(vph)} views per hour</strong> with <strong>${escapeHtml(views)}</strong> total views. WatchTop10 velocity tracking flags this upload at <strong>${escapeHtml(outlier)}</strong> above the channel's baseline pace, signaling strong browse and search discovery.</p>`,
-    `<h3>Topic &amp; Search Context</h3>`,
-    `<p>${escapeHtml(contextPara)}</p>`,
-    `<h3>Key Takeaways &amp; Coverage</h3>`,
-    `<ul>${takeaways}${newsBullets}</ul>`,
-    `<h3>Creator &amp; Niche Packaging</h3>`,
-    `<p>Uploads that pair an immediately clear subject hook with focused pacing tend to hold higher click-through and early retention in <strong>${escapeHtml(niche)}</strong>. You can compare this release against today's top-ranked videos in the <a href="/niche/${encodeURIComponent(item.niche_slug || '')}/">${escapeHtml(niche)} live chart</a>.</p>`,
-  ].join('\n');
-
-  const sourceTag = pulseA?.answer ? 'pulse_a_telemetry' : (headlines?.length ? 'news_telemetry' : (pulseB?.overview ? 'pulse_b_telemetry' : 'transcript_telemetry'));
-  return { html, source: sourceTag };
+  // AdSense Scraped-Content Guard: NEVER fall back to publishing raw unrewritten SERP snippets
+  // (DuckDuckGo / Google / retail descriptions). Skip ingestion so the post stays noindex until an LLM synthesizes original prose.
+  return null;
 }
 
 async function main() {
@@ -305,6 +283,10 @@ async function main() {
       resolveNewsPulse(q),
     ]);
     const brief = await generateAnalystBrief(item, transcript, pulseB, pulseA, headlines);
+    if (!brief || !brief.html) {
+      console.log(`[Enrichment] Skipped post #${item.post_id} (no original LLM synthesis available; refusing raw SERP fallback)`);
+      continue;
+    }
     results.push({
       post_id: item.post_id,
       title: item.title,
@@ -315,6 +297,11 @@ async function main() {
   }
 
   if (browser) await browser.close().catch(() => {});
+
+  if (!results.length) {
+    console.log('[Enrichment] No verified LLM briefs ready for ingest.');
+    return;
+  }
 
   const ingRes = await fetch(`${WP_ENDPOINT}/wp-json/trendclip/v1/enrichment-ingest`, {
     method: 'POST',

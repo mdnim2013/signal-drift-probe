@@ -6,6 +6,7 @@ import { createHygieneFilter } from './hygiene_filter.js';
 import { resolveTopicMid, stripXssi } from './entity_map.js';
 import { collectTrendingNow4h } from './collectors/trendingNow4h.js';
 import { collectExplore1h } from './collectors/explore1h.js';
+import { collectTrendsRss } from './collectors/trendsRss.js';
 import { probeGoogleAiOverviews } from './collectors/googleAiOverview.js';
 import { resolveEntity } from './classifier/resolveEntity.js';
 import { flushCache } from './classifier/cache.js';
@@ -385,8 +386,9 @@ async function main() {
         raw1h = await collectExplore1h(page, cfg, telemetry, remoteCfg);
       }
       const raw4hAll = await collectTrendingNow4h(page, cfg, telemetry, remoteCfg);
+      const rawRssAll = await collectTrendsRss(cfg, telemetry);
       const raw4hEnt = [];
-      for (const rs of raw4hAll) {
+      for (const rs of [...raw4hAll, ...rawRssAll]) {
         if (!isClean(rs.rawQuery)) continue;
         if (rs.target === 'youtube') {
           signals.push({
