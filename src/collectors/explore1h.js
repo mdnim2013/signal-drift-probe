@@ -53,28 +53,32 @@ export async function collectExplore1h(page, cfg, telemetry, remoteCfg = null) {
 
   const fallback1hPools = {
     1: [
-      { term: '/m/03hdbf', geo: '', category: 0, target: 'entertainment', label: 'Official Trailers & Cinema' },
-      { term: '/m/017rf_', geo: '', category: 0, target: 'entertainment', label: 'Streaming & OTT Guides' },
+      { term: '/m/03hdbf', geo: 'US', category: 0, target: 'entertainment', label: 'Official Trailers & Cinema' },
+      { term: 'official trailer', geo: 'US', category: 0, target: 'entertainment', label: 'Official Trailers & Cinema' },
       { term: '/m/01chg', geo: 'IN', category: 0, target: 'entertainment', label: 'Bollywood, Trailers & Serials' },
-      { term: 'where to watch', geo: 'US', category: 0, target: 'entertainment', label: 'Streaming & OTT Guides' },
+      { term: 'movie release date', geo: 'US', category: 0, target: 'entertainment', label: 'Official Trailers & Cinema' },
+      { term: 'ending explained', geo: 'US', category: 0, target: 'entertainment', label: 'Movie Recaps & Explained' },
     ],
     2: [
-      { term: '/m/09xp_', geo: '', category: 0, target: 'youtube', label: 'Cricket & Global Tournaments' },
-      { term: '/m/02vx4', geo: '', category: 0, target: 'youtube', label: 'Football & World Soccer' },
-      { term: '/m/01mw1', geo: '', category: 0, target: 'youtube', label: 'AAA & Open-World Games' },
-      { term: '/m/02qh79', geo: '', category: 0, target: 'youtube', label: 'Esports & Competitive Shooters' },
+      { term: 'where to watch', geo: 'US', category: 0, target: 'entertainment', label: 'Streaming & OTT Guides' },
+      { term: 'ott release date', geo: 'IN', category: 0, target: 'entertainment', label: 'Streaming & OTT Guides' },
+      { term: '/m/017rf_', geo: '', category: 0, target: 'entertainment', label: 'Streaming & OTT Guides' },
+      { term: '/m/0gvlgh', geo: 'IN', category: 0, target: 'entertainment', label: 'Streaming & OTT Guides' },
+      { term: 'jiohotstar', geo: 'IN', category: 0, target: 'entertainment', label: 'Streaming & OTT Guides' },
     ],
     3: [
-      { term: '/g/11khcfz0y2', geo: '', category: 0, target: 'youtube', label: 'AI Tools, Models & Robotics' },
-      { term: '/g/11ts49p01g', geo: '', category: 0, target: 'youtube', label: 'AI Tools, Models & Robotics' },
-      { term: '/m/0mkz', geo: '', category: 0, target: 'youtube', label: 'AI Tools, Models & Robotics' },
-      { term: '/m/04058p', geo: '', category: 0, target: 'youtube', label: 'Video Podcasts & Interviews' },
+      { term: '/m/0740gt', geo: '', category: 0, target: 'entertainment', label: 'TV Series & Global Dramas' },
+      { term: 'k-drama', geo: 'IN', category: 0, target: 'entertainment', label: 'K-Drama' },
+      { term: 'episode 1', geo: 'US', category: 0, target: 'entertainment', label: 'TV Series & Global Dramas' },
+      { term: '/m/02cphr', geo: '', category: 0, target: 'entertainment', label: 'TV Series & Global Dramas' },
+      { term: 'web series', geo: 'IN', category: 0, target: 'entertainment', label: 'TV Series & Global Dramas' },
     ],
     4: [
-      { term: '/m/0740gt', geo: '', category: 0, target: 'entertainment', label: 'TV Series & Global Dramas' },
       { term: '/m/0jxy', geo: '', category: 0, target: 'entertainment', label: 'Anime & Manga' },
-      { term: '/m/01w51m', geo: '', category: 0, target: 'entertainment', label: 'Anime & Manga' },
-      { term: '/m/02cphr', geo: '', category: 0, target: 'entertainment', label: 'TV Series & Global Dramas' },
+      { term: '/m/01w51m', geo: 'US', category: 0, target: 'entertainment', label: 'Anime & Manga' },
+      { term: 'anime episode release', geo: 'US', category: 0, target: 'entertainment', label: 'Anime & Manga' },
+      { term: '/m/01mw1', geo: 'US', category: 0, target: 'entertainment', label: 'AAA & Open-World Games' },
+      { term: 'game trailer', geo: 'US', category: 0, target: 'entertainment', label: 'AAA & Open-World Games' },
     ],
   };
 
@@ -217,6 +221,48 @@ export async function collectExplore1h(page, cfg, telemetry, remoteCfg = null) {
     } catch {
       page.off('response', onResponse);
       telemetry.explore_empty++;
+    }
+  }
+
+  // Stage-2 Targeted Entity Sub-Query Probe (IsDownNow pattern):
+  // If Stage-1 caught a Breakout (>= 1000%) or >= 250% rising entertainment title, run 1 targeted
+  // now 1-H probe on that exact entity to harvest top rising viewer sub-queries (cast, OTT, release date, etc.)
+  const stage2Target = rawSignals.find(
+    (s) => s.target === 'entertainment' && s.spikePct >= 250 && s.rawQuery && s.rawQuery.length >= 4 && s.rawQuery.length <= 50 && !s.rawQuery.startsWith('/')
+  );
+  if (stage2Target && telemetry.explore_429 === 0) {
+    const s2Url = `https://trends.google.com/trends/explore?date=now%201-H${stage2Target.geo && stage2Target.geo !== 'WW' ? `&geo=${encodeURIComponent(stage2Target.geo)}` : ''}&q=${encodeURIComponent(stage2Target.rawQuery)}&hl=en-US`;
+    const subQueries = [];
+    const onS2Response = async (res) => {
+      if (!res.url().includes('/trends/api/widgetdata/relatedsearches') || res.status() !== 200) return;
+      try {
+        const rwJson = stripXssi(await res.text());
+        const lists = rwJson?.default?.rankedList || [];
+        const rising = lists[1]?.rankedKeyword || [];
+        const top = lists[0]?.rankedKeyword || [];
+        for (const item of [...rising.slice(0, 6), ...top.slice(0, 4)]) {
+          const q = (item.query || '').trim();
+          if (q && q.toLowerCase() !== stage2Target.rawQuery.toLowerCase()) {
+            subQueries.push(q);
+          }
+        }
+      } catch {
+        // ignore partial XHR
+      }
+    };
+    try {
+      await sleep(2000);
+      page.on('response', onS2Response);
+      await page.goto(s2Url, { waitUntil: 'networkidle', timeout: 22000 }).catch(() => {});
+      await sleep(1200);
+      page.off('response', onS2Response);
+      if (subQueries.length > 0) {
+        const uniqSub = [...new Set(subQueries)].slice(0, 6);
+        stage2Target.breakdownTerms = [...new Set([...(stage2Target.breakdownTerms || []), ...uniqSub])];
+        telemetry.stage2_ok = (telemetry.stage2_ok || 0) + 1;
+      }
+    } catch {
+      page.off('response', onS2Response);
     }
   }
 

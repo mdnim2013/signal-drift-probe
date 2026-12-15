@@ -194,18 +194,16 @@ async function generateAnalystBrief(item, transcript, pulseB, pulseA, headlines)
     : '';
 
   const prompt = [
-    `Write a concise, factual 220-280 word editorial trend brief for WatchTop10 about this video.`,
+    `Write a factual, structured 400-500 word editorial trend brief for WatchTop10 about this video (minimum 340 words).`,
+    `Structure with 3 clear <h3> sections: (1) Overview & Context, (2) Why It Is Trending Right Now (citing the live VPH, views, and outlier velocity), and (3) Key Takeaways & Audience Appeal (with a <ul> of 3-4 concrete bullet points).`,
     `Tone: plainspoken human media analyst. Never copy sentences verbatim from search snippets, never include store/retail ads or promotional calls to action, and never use clichés like "delve into", "in today's fast-paced", "testament to", "let's dive in", "game-changer", or "tapestry".`,
     `Output clean HTML using only <h3>, <p>, <ul>, <li>, <strong>.`,
     `Video Title: ${item.title}`,
     `Channel: ${channel} | Niche: ${niche}`,
     `Live Metrics: ${vph} views/hr, ${views} total views, ${outlier} channel outlier multiplier.`,
-    pulseA?.answer ? `Reference Context (rewrite in original prose only): ${pulseA.answer}` : '',
     entFacts ? `Structured Metadata: ${entFacts}` : '',
     headlines?.length ? `Related News Headlines: ${headlines.join(' ; ')}` : '',
-    pulseB?.overview ? `Overview Context (rewrite in original prose only): ${pulseB.overview}` : '',
-    pulseB?.facts ? `Reference Facts (rewrite in original prose only): ${pulseB.facts}` : '',
-    transcript ? `Video Transcript Excerpt: ${transcript.slice(0, 1600)}` : '',
+    transcript ? `Video Transcript Excerpt: ${transcript.slice(0, 1800)}` : '',
   ].filter(Boolean).join('\n');
 
   if (GROQ_API_KEY) {
@@ -213,20 +211,20 @@ async function generateAnalystBrief(item, transcript, pulseB, pulseA, headlines)
       const r = await fetch('https://api.groq.com/openai/v1/chat/completions', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${GROQ_API_KEY}` },
-        body: JSON.stringify({ model: 'llama-3.1-8b-instant', messages: [{ role: 'user', content: prompt }], temperature: 0.4 }),
+        body: JSON.stringify({ model: 'llama-3.3-70b-versatile', messages: [{ role: 'user', content: prompt }], temperature: 0.4 }),
         signal: AbortSignal.timeout(15000),
       });
       if (r.ok) {
         const d = await r.json();
         const txt = cleanText(d?.choices?.[0]?.message?.content || '').replace(BANNED_RE, '');
-        if (txt.split(/\s+/).length >= 160) return { html: txt, source: 'llm_a_telemetry' };
+        if (txt.split(/\s+/).length >= 310) return { html: txt, source: 'llm_a_telemetry' };
       }
     } catch {}
   }
 
   if (GEMINI_API_KEY) {
     try {
-      const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${encodeURIComponent(GEMINI_API_KEY)}`, {
+      const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(GEMINI_API_KEY)}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] }),
@@ -235,7 +233,7 @@ async function generateAnalystBrief(item, transcript, pulseB, pulseA, headlines)
       if (r.ok) {
         const d = await r.json();
         const txt = cleanText(d?.candidates?.[0]?.content?.parts?.[0]?.text || '').replace(BANNED_RE, '');
-        if (txt.split(/\s+/).length >= 160) return { html: txt, source: 'llm_b_telemetry' };
+        if (txt.split(/\s+/).length >= 310) return { html: txt, source: 'llm_b_telemetry' };
       }
     } catch {}
   }
@@ -250,7 +248,7 @@ async function main() {
     console.error('Missing WP_ENDPOINT');
     process.exit(1);
   }
-  const qRes = await fetch(`${WP_ENDPOINT}/wp-json/trendclip/v1/enrichment-queue?limit=5`, {
+  const qRes = await fetch(`${WP_ENDPOINT}/wp-json/trendclip/v1/enrichment-queue?limit=10`, {
     headers: { 'X-TrendClip-Key': INGEST_KEY },
     signal: AbortSignal.timeout(15000),
   });
@@ -262,29 +260,17 @@ async function main() {
   console.log(`[Enrichment] Fetched ${queue.length} high-velocity candidates.`);
   if (!queue.length) return;
 
-  let browser = null;
-  try {
-    browser = await chromium.launch({
-      headless: true,
-      executablePath: CHROME_PATH,
-      args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage'],
-    });
-  } catch {
-    browser = null;
-  }
-
+  // CP-4: Ground strictly on YouTube captions + Google News RSS + WatchTop10 telemetry (retired fragile SERP scraping)
   const results = [];
   for (const item of queue) {
     const q = simplifyQuery(item.title);
-    const [transcript, pulseB, pulseA, headlines] = await Promise.all([
+    const [transcript, headlines] = await Promise.all([
       fetchMediaTranscript(item.video_id),
-      resolvePulseB(browser, q),
-      resolvePulseA(browser, q),
       resolveNewsPulse(q),
     ]);
-    const brief = await generateAnalystBrief(item, transcript, pulseB, pulseA, headlines);
+    const brief = await generateAnalystBrief(item, transcript, null, null, headlines);
     if (!brief || !brief.html) {
-      console.log(`[Enrichment] Skipped post #${item.post_id} (no original LLM synthesis available; refusing raw SERP fallback)`);
+      console.log(`[Enrichment] Skipped post #${item.post_id} (no original LLM synthesis available)`);
       continue;
     }
     results.push({
@@ -295,8 +281,6 @@ async function main() {
     });
     console.log(`[Enrichment] Prepared post #${item.post_id} (${brief.source})`);
   }
-
-  if (browser) await browser.close().catch(() => {});
 
   if (!results.length) {
     console.log('[Enrichment] No verified LLM briefs ready for ingest.');

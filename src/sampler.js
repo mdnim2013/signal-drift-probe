@@ -393,13 +393,16 @@ async function main() {
       for (const rs of [...raw4hAll, ...rawRssAll]) {
         if (!isClean(rs.rawQuery)) continue;
         if (rs.target === 'youtube') {
+          const rsSlug = String(rs.nicheSlug || 'general').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'general';
+          // BUG-12: Filter out catch-all 'general' noise from Trends RSS / Trending Now
+          if (rsSlug === 'general') continue;
           signals.push({
             pipeline: 'youtube_discovery',
             entity_kind: rs.entityKind || 'query',
             topic_mid: rs.topicMid || '',
             entity_type: rs.entityType || `trending_cat_${rs.categoryId || 0}`,
             term: rs.rawQuery,
-            niche_slug: rs.nicheSlug || 'general',
+            niche_slug: rsSlug,
             gprop: rs.gprop || 'web',
             geo: rs.geo || 'US',
             time_window: rs.timeWindow || 'now 4-H',

@@ -100,7 +100,7 @@ async function queryWikipediaFilmSearch(title) {
     const src = p.thumbnail?.source || '';
     if (!src || /\.svg(?:\?|$)/i.test(src)) return false;
     if (isPersonBio(desc, p.extract || '')) return false;
-    if (/\b(film festival|film series|franchise)\b/i.test(desc) || /\(film series\)/i.test(p.title || '')) return false;
+    if (/\b(film festival|film series|franchise|fan film)\b/i.test(desc + ' ' + (p.extract || '').slice(0, 140)) || /\(film series\)/i.test(p.title || '')) return false;
     return /\b(film|movie)\b/i.test(desc);
   });
 }
@@ -192,7 +192,7 @@ export async function resolveEntity(signal) {
     return { status: 'REJECT', rejectReason: hints.rejectReason };
   }
 
-  const cacheKey = `v8|${hints.cleanTitle}|${hints.hintType || ''}|${hints.hintOtt ? '1' : '0'}|${hints.yearHint || ''}`;
+  const cacheKey = `v9|${hints.cleanTitle}|${hints.hintType || ''}|${hints.hintOtt ? '1' : '0'}|${hints.yearHint || ''}`;
   const cached = getCachedEntity(cacheKey);
   if (cached) return cached;
 
@@ -406,14 +406,16 @@ export async function resolveEntity(signal) {
           ? String(itunesMatch.releaseDate).slice(0, 10)
           : (hints.yearHint ? String(hints.yearHint) : '');
 
-        // SEO-4 / G6 Freshness Gate: prevent pre-2024 catalog films (e.g. 1987 Spaceballs) from
-        // matching 2026 sequel searches or ranking #1 on /movies/ unless explicitly requested by year.
+        // CP-1 / G6 Freshness & Fan-Film Gate: reject pre-2024 catalog/fan-film matches (e.g. 2009 Hunt for Gollum, 1987 Spaceballs)
+        // when a modern 2024+ release/sequel is trending or candidate year lags explicit year hint by > 3 years.
         const extractedYrMatch = (relDate || `${wikiFilmMatch?.description || ''} ${wiki?.description || ''} ${overview.slice(0, 180)}`).match(/\b(19\d{2}|20[0-2]\d)\b/);
         const candidateYear = extractedYrMatch ? parseInt(extractedYrMatch[1], 10) : 0;
+        const isFanFilm = /\bfan\s+film\b/i.test(`${wikiFilmMatch?.description || ''} ${wiki?.description || ''} ${overview.slice(0, 200)}`);
         const queryHasSequelOrModern = /\b(2|3|4|part\s*2|sequel|remake|reboot|202[4-9])\b/i.test(rawQuery);
         const queryExplicitOldYear = candidateYear > 0 && rawQuery.includes(String(candidateYear));
-        if (candidateYear > 1900 && candidateYear < 2024 && !queryExplicitOldYear && (queryHasSequelOrModern || candidateYear < 2020)) {
-          result = { status: 'REJECT', rejectReason: 'stale_catalog_mismatch' };
+        const lagsYearHint = Boolean(hints.yearHint && candidateYear > 1900 && (hints.yearHint - candidateYear) > 3);
+        if (isFanFilm || lagsYearHint || (candidateYear > 1900 && candidateYear < 2024 && !queryExplicitOldYear && (queryHasSequelOrModern || candidateYear < 2020))) {
+          result = { status: 'REJECT', rejectReason: isFanFilm ? 'fan_film_mismatch' : 'stale_catalog_mismatch' };
         } else {
           result = {
             status: 'MATCH',
