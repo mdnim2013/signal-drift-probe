@@ -57,9 +57,10 @@ function classifyRssSignal(title, newsTitles = []) {
     return { target: 'youtube', nicheSlug: 'ai-tools-models-robotics' };
   }
   if (SPORTS_HINT_RE.test(ctx)) {
-    return { target: 'youtube', nicheSlug: 'sports' };
+    return { target: 'youtube', nicheSlug: 'cricket-global-tournaments' };
   }
-  return { target: 'youtube', nicheSlug: 'general' };
+  // GH-5 / G6: Do NOT dump unmatched general news into WordPress
+  return null;
 }
 
 export async function collectTrendsRss(cfg, telemetry) {
@@ -98,7 +99,9 @@ export async function collectTrendsRss(cfg, telemetry) {
           .filter((t) => t.length >= 6)
           .slice(0, 4);
 
-        const { target, nicheSlug } = classifyRssSignal(rawQuery, newsTitles);
+        const classified = classifyRssSignal(rawQuery, newsTitles);
+        if (!classified) continue;
+        const { target, nicheSlug } = classified;
 
         out.push({
           source: 'trends_rss',

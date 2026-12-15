@@ -192,7 +192,7 @@ export async function resolveEntity(signal) {
     return { status: 'REJECT', rejectReason: hints.rejectReason };
   }
 
-  const cacheKey = `v7|${hints.cleanTitle}|${hints.hintType || ''}|${hints.hintOtt ? '1' : '0'}|${hints.yearHint || ''}`;
+  const cacheKey = `v8|${hints.cleanTitle}|${hints.hintType || ''}|${hints.hintOtt ? '1' : '0'}|${hints.yearHint || ''}`;
   const cached = getCachedEntity(cacheKey);
   if (cached) return cached;
 
@@ -405,21 +405,32 @@ export async function resolveEntity(signal) {
         const relDate = itunesMatch?.releaseDate
           ? String(itunesMatch.releaseDate).slice(0, 10)
           : (hints.yearHint ? String(hints.yearHint) : '');
-        result = {
-          status: 'MATCH',
-          canonicalId: itunesMatch
-            ? `itunes:movie:${itunesMatch.trackId}`
-            : (wikiFilmMatch ? `wiki:film:${wikiFilmMatch.pageid}` : `wikidata:${filmHit?.id || normText(hints.cleanTitle).replace(/\s+/g, '-')}`),
-          category: 'movie',
-          title: itunesMatch?.trackName || cleanWikiTitle || wiki?.title || filmHit?.label || hints.cleanTitle,
-          originalLanguage: 'en',
-          originCountries: itunesMatch?.country ? [itunesMatch.country] : [],
-          releaseDate: relDate,
-          posterUrl: poster,
-          overview,
-          networks: ['Theatrical'],
-          hasRichMetadata: Boolean(poster && overview.length >= 60),
-        };
+
+        // SEO-4 / G6 Freshness Gate: prevent pre-2024 catalog films (e.g. 1987 Spaceballs) from
+        // matching 2026 sequel searches or ranking #1 on /movies/ unless explicitly requested by year.
+        const extractedYrMatch = (relDate || `${wikiFilmMatch?.description || ''} ${wiki?.description || ''} ${overview.slice(0, 180)}`).match(/\b(19\d{2}|20[0-2]\d)\b/);
+        const candidateYear = extractedYrMatch ? parseInt(extractedYrMatch[1], 10) : 0;
+        const queryHasSequelOrModern = /\b(2|3|4|part\s*2|sequel|remake|reboot|202[4-9])\b/i.test(rawQuery);
+        const queryExplicitOldYear = candidateYear > 0 && rawQuery.includes(String(candidateYear));
+        if (candidateYear > 1900 && candidateYear < 2024 && !queryExplicitOldYear && (queryHasSequelOrModern || candidateYear < 2020)) {
+          result = { status: 'REJECT', rejectReason: 'stale_catalog_mismatch' };
+        } else {
+          result = {
+            status: 'MATCH',
+            canonicalId: itunesMatch
+              ? `itunes:movie:${itunesMatch.trackId}`
+              : (wikiFilmMatch ? `wiki:film:${wikiFilmMatch.pageid}` : `wikidata:${filmHit?.id || normText(hints.cleanTitle).replace(/\s+/g, '-')}`),
+            category: 'movie',
+            title: itunesMatch?.trackName || cleanWikiTitle || wiki?.title || filmHit?.label || hints.cleanTitle,
+            originalLanguage: 'en',
+            originCountries: itunesMatch?.country ? [itunesMatch.country] : [],
+            releaseDate: relDate || (candidateYear ? String(candidateYear) : ''),
+            posterUrl: poster,
+            overview,
+            networks: ['Theatrical'],
+            hasRichMetadata: Boolean(poster && overview.length >= 60),
+          };
+        }
       }
     }
   }

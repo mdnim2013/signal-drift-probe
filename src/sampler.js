@@ -144,6 +144,8 @@ function parseGrowth(formattedValue, numericValue) {
 
 async function main() {
   const startedAt = Date.now();
+  const SOFT_DEADLINE_MS = Number(process.env.SOFT_DEADLINE_MS || 270000); // GH-5: 4.5 min soft deadline so POST /trends-ingest always runs
+  const pastDeadline = () => (Date.now() - startedAt) >= SOFT_DEADLINE_MS;
   const cfg = loadConfig();
 
   const telemetry = {
@@ -229,7 +231,7 @@ async function main() {
       raw1h = await collectExplore1h(page, cfg, telemetry, remoteCfg);
 
       for (const seed of seeds) {
-        if (abortedForRateLimit) break;
+        if (abortedForRateLimit || pastDeadline()) break;
 
         let targetQuery = seed.query;
         let entityKind = seed.type === 'topic' ? 'topic' : 'query';
@@ -257,11 +259,11 @@ async function main() {
         }
 
         for (const geo of cfg.geos) {
-          if (abortedForRateLimit) break;
+          if (abortedForRateLimit || pastDeadline()) break;
           const geoParam = geo === 'GLOBAL' ? '' : geo;
 
           for (const gprop of cfg.gprops) {
-            if (abortedForRateLimit) break;
+            if (abortedForRateLimit || pastDeadline()) break;
             const gpropParam = gprop === 'youtube' ? 'youtube' : '';
 
             await jitter();
@@ -412,10 +414,12 @@ async function main() {
       }
       const rawEnt = [...raw1h, ...raw4hEnt];
       const resolved = [];
+      const toResolve = [];
       for (const rs of rawEnt) {
         if (!isClean(rs.rawQuery)) continue;
         if (rs.target === 'youtube') {
           const nicheSlug = String(rs.catLabel || 'general').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'general';
+          if (nicheSlug === 'general') continue;
           signals.push({
             pipeline: 'youtube_discovery',
             entity_kind: rs.entityKind || 'query',
@@ -433,37 +437,48 @@ async function main() {
           });
           continue;
         }
-        const entity = await resolveEntity(rs);
-        if (entity.status === 'MATCH') {
-          resolved.push({ signal: rs, entity });
-        } else if (!['blocklist', 'generic_term', 'too_short', 'person', 'awards', 'video_game'].includes(entity.rejectReason || '')) {
-          const fallbackSlug = String(rs.catLabel || 'movies-tv-animation').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'movies-tv-animation';
-          signals.push({
-            pipeline: 'entertainment_radar',
-            entity_kind: rs.entityKind || 'query',
-            topic_mid: rs.topicMid || '',
-            entity_type: rs.entityType || rs.lane || rs.source || 'explore_1h',
-            term: rs.rawQuery,
-            niche_slug: fallbackSlug,
-            gprop: rs.gprop || 'web',
-            geo: rs.geo || 'WW',
-            time_window: rs.timeWindow || (rs.source === 'explore_1h' ? 'now 1-H' : 'now 4-H'),
-            momentum_score: Math.min(92, (rs.spikePct || 0) >= 500 ? 80 : 55),
-            growth_pct: rs.spikePct || 0,
-            is_breakout: (rs.spikePct || 0) >= 500,
-            entertainment_format: '',
-            poster_url: '',
-            summary: '',
-            breakdown: (rs.breakdownTerms || []).slice(0, 8),
-            has_rich_meta: 0,
-          });
+        toResolve.push(rs);
+      }
+
+      // GH-5: Parallelize resolveEntity() with concurrency 4 and respect soft runtime deadline
+      const RESOLVE_CONCURRENCY = 4;
+      let cursor = 0;
+      async function resolveWorker() {
+        while (cursor < toResolve.length && !pastDeadline()) {
+          const rs = toResolve[cursor++];
+          const entity = await resolveEntity(rs);
+          if (entity.status === 'MATCH') {
+            resolved.push({ signal: rs, entity });
+          } else if (!['blocklist', 'generic_term', 'too_short', 'person', 'awards', 'video_game', 'stale_catalog_mismatch'].includes(entity.rejectReason || '')) {
+            const fallbackSlug = String(rs.catLabel || 'movies-tv-animation').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'movies-tv-animation';
+            signals.push({
+              pipeline: 'entertainment_radar',
+              entity_kind: rs.entityKind || 'query',
+              topic_mid: rs.topicMid || '',
+              entity_type: rs.entityType || rs.lane || rs.source || 'explore_1h',
+              term: rs.rawQuery,
+              niche_slug: fallbackSlug,
+              gprop: rs.gprop || 'web',
+              geo: rs.geo || 'WW',
+              time_window: rs.timeWindow || (rs.source === 'explore_1h' ? 'now 1-H' : 'now 4-H'),
+              momentum_score: Math.min(92, (rs.spikePct || 0) >= 500 ? 80 : 55),
+              growth_pct: rs.spikePct || 0,
+              is_breakout: (rs.spikePct || 0) >= 500,
+              entertainment_format: '',
+              poster_url: '',
+              summary: '',
+              breakdown: (rs.breakdownTerms || []).slice(0, 8),
+              has_rich_meta: 0,
+            });
+          }
         }
       }
+      await Promise.all(Array.from({ length: Math.min(RESOLVE_CONCURRENCY, toResolve.length) }, () => resolveWorker()));
       const grouped = rankAndGroupEntities(resolved);
       for (const g of grouped) {
         signals.push(g);
       }
-      if (!abortedForRateLimit && signals.length > 0 && Array.isArray(remoteCfg?.session_cookies) && remoteCfg.session_cookies.length > 0) {
+      if (!abortedForRateLimit && !pastDeadline() && signals.length > 0 && Array.isArray(remoteCfg?.session_cookies) && remoteCfg.session_cookies.length > 0) {
         const aioStats = await probeGoogleAiOverviews(page, signals, {
           maxProbes: 3,
           accountId: telemetry.cookie_account_id || '',
