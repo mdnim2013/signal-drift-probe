@@ -77,8 +77,90 @@ function buildShardBatches(pid, now = new Date()) {
 async function fetchClassicExploreBatch(page, batch) {
   const results = [];
   let got429 = false;
+  const terms = (batch.terms || []).slice(0, 5).filter(Boolean);
+  if (!terms.length) return { results, got429 };
 
-  for (const term of batch.terms.slice(0, 5)) {
+  const parseWidgetItems = (widgetText, sourceTerm) => {
+    try {
+      const rwJson = stripXssi(widgetText);
+      const lists = rwJson?.default?.rankedList || [];
+      const rising = lists[1]?.rankedKeyword || [];
+      const top = lists[0]?.rankedKeyword || [];
+      for (const item of [...rising.slice(0, 12), ...top.slice(0, 6)]) {
+        const isTopic = Boolean(item.topic?.title);
+        const qText = (item.topic?.title || item.query || '').trim();
+        const topicMid = String(item.topic?.mid || '').trim();
+        const topicType = String(item.topic?.type || '').trim();
+        if (!qText) continue;
+        const fmt = String(item.formattedValue || '');
+        const spikePct = /breakout/i.test(fmt) ? 1000 : (parseInt(fmt.replace(/[^\d]/g, ''), 10) || Number(item.value || 100));
+        results.push({
+          sourceTerm,
+          qText,
+          topicMid,
+          entityKind: isTopic ? 'topic' : 'query',
+          topicType,
+          fmt,
+          spikePct,
+        });
+      }
+    } catch {
+      // Ignore malformed widget JSON
+    }
+  };
+
+  // True 5-term Classic batching: 1 single /trends/api/explore call for all terms
+  await pace(600, 1100);
+  const multiResp = await page.evaluate(async ({ batchTerms, geo, time, gprop }) => {
+    const reqPayload = {
+      comparisonItem: batchTerms.map((q) => ({ keyword: q, geo: geo || '', time })),
+      category: 0,
+      property: gprop === 'youtube' ? 'youtube' : '',
+    };
+    const url = `/trends/api/explore?hl=en-US&tz=0&req=${encodeURIComponent(JSON.stringify(reqPayload))}`;
+    const r = await fetch(url, { credentials: 'include' });
+    return { status: r.status, text: await r.text() };
+  }, { batchTerms: terms, geo: batch.geo || '', time: batch.timeWindow || 'now 1-H', gprop: batch.gprop || 'web' });
+
+  if (multiResp.status === 429) {
+    return { results, got429: true };
+  }
+
+  if (multiResp.status === 200) {
+    let widgets = [];
+    try {
+      const parsed = stripXssi(multiResp.text);
+      widgets = Array.isArray(parsed?.widgets) ? parsed.widgets : [];
+    } catch {
+      widgets = [];
+    }
+
+    // Iterate RELATED_QUERIES_0..N (or single RELATED_QUERIES when 1 term) — skip dead RELATED_TOPICS
+    for (let i = 0; i < terms.length; i++) {
+      const term = terms[i];
+      const rqWidget = widgets.find((w) => w.id === `RELATED_QUERIES_${i}`) || (terms.length === 1 ? widgets.find((w) => w.id === 'RELATED_QUERIES') : null);
+      if (!rqWidget || !rqWidget.token) continue;
+
+      await pace(600, 1100);
+      const widgetResp = await page.evaluate(async ({ reqObj, token }) => {
+        const url = `/trends/api/widgetdata/relatedsearches?hl=en-US&tz=0&req=${encodeURIComponent(JSON.stringify(reqObj))}&token=${encodeURIComponent(token)}`;
+        const r = await fetch(url, { credentials: 'include' });
+        return { status: r.status, text: await r.text() };
+      }, { reqObj: rqWidget.request, token: rqWidget.token });
+
+      if (widgetResp.status === 429) {
+        got429 = true;
+        break;
+      }
+      if (widgetResp.status === 200) {
+        parseWidgetItems(widgetResp.text, term);
+      }
+    }
+    return { results, got429 };
+  }
+
+  // Fallback to single-term explore only if multi-term returns non-200 (and not 429)
+  for (const term of terms) {
     await pace(600, 1100);
     const exploreResp = await page.evaluate(async ({ q, geo, time, gprop }) => {
       const reqPayload = {
@@ -105,7 +187,6 @@ async function fetchClassicExploreBatch(page, batch) {
       continue;
     }
 
-    // Fetch RELATED_QUERIES ONLY (skip dead RELATED_TOPICS to halve request volume)
     const rqWidget = widgets.find((w) => w.id === 'RELATED_QUERIES');
     if (!rqWidget || !rqWidget.token) continue;
 
@@ -120,33 +201,8 @@ async function fetchClassicExploreBatch(page, batch) {
       got429 = true;
       break;
     }
-    if (widgetResp.status !== 200) continue;
-
-    try {
-      const rwJson = stripXssi(widgetResp.text);
-      const lists = rwJson?.default?.rankedList || [];
-      const rising = lists[1]?.rankedKeyword || [];
-      const top = lists[0]?.rankedKeyword || [];
-      for (const item of [...rising.slice(0, 12), ...top.slice(0, 6)]) {
-        const isTopic = Boolean(item.topic?.title);
-        const qText = (item.topic?.title || item.query || '').trim();
-        const topicMid = String(item.topic?.mid || '').trim();
-        const topicType = String(item.topic?.type || '').trim();
-        if (!qText) continue;
-        const fmt = String(item.formattedValue || '');
-        const spikePct = /breakout/i.test(fmt) ? 1000 : (parseInt(fmt.replace(/[^\d]/g, ''), 10) || Number(item.value || 100));
-        results.push({
-          sourceTerm: term,
-          qText,
-          topicMid,
-          entityKind: isTopic ? 'topic' : 'query',
-          topicType,
-          fmt,
-          spikePct,
-        });
-      }
-    } catch {
-      // Ignore malformed widget JSON
+    if (widgetResp.status === 200) {
+      parseWidgetItems(widgetResp.text, term);
     }
   }
 
