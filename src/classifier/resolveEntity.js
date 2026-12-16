@@ -1,4 +1,4 @@
-import { NOISE_BLOCKLIST, OTT_NETWORKS, WRAPPER_PATTERNS } from './sources.js';
+import { LIVE_SPORTS_EXCLUSION, NOISE_BLOCKLIST, OTT_NETWORKS, WRAPPER_PATTERNS } from './sources.js';
 import { getCachedEntity, setCachedEntity } from './cache.js';
 
 const UA = 'TelemetryProbe/1.0 (+https://example.org)';
@@ -15,7 +15,7 @@ export function normalizeAndExtractHints(rawQuery, breakdownTerms = []) {
   const raw = String(rawQuery || '').trim();
   const context = `${raw} ${(breakdownTerms || []).join(' ')}`;
 
-  if (!raw || NOISE_BLOCKLIST.test(raw)) {
+  if (!raw || NOISE_BLOCKLIST.test(raw) || /爆破/.test(raw) || LIVE_SPORTS_EXCLUSION.test(raw)) {
     return { rejected: true, rejectReason: 'blocklist' };
   }
   if (/^(film|films|movie|movies|cinema|bollywood|hollywood|netflix|disney|disney plus|prime video|trailer|trailers|box office|imdb|new|role|download|watch|full|hd|free|best|top|latest|upcoming|cast|story|ending|part|hindi|english|tamil|telugu|malayalam|kannada|korean|playtime|filmy|xsmb|pelicula|película|pelikula|drama|doomsday|scene|series|anime|show|episode|video|tvcm)$/i.test(raw)) {
