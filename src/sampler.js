@@ -332,13 +332,15 @@ async function main() {
       for (const g of grouped) {
         signals.push(g);
       }
-      if (!abortedForRateLimit && !pastDeadline() && signals.length > 0 && Array.isArray(remoteCfg?.session_cookies) && remoteCfg.session_cookies.length > 0) {
+      if (!abortedForRateLimit && !pastDeadline() && signals.length > 0) {
         const aioStats = await probeGoogleAiOverviews(page, signals, {
           maxProbes: 3,
           accountId: telemetry.cookie_account_id || '',
         });
         telemetry.ai_overviews_probed = aioStats.probed;
         telemetry.ai_overviews_ok = aioStats.ok;
+        telemetry.ai_overviews_ai_mode_ok = aioStats.ai_mode_ok || 0;
+        telemetry.ai_overviews_forums_ok = aioStats.forums_ok || 0;
         telemetry.ai_overviews_captcha = Boolean(aioStats.captcha);
       }
       flushCache();

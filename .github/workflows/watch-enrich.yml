@@ -1,0 +1,54 @@
+name: Watch Page Enrichment Worker
+
+on:
+  schedule:
+    - cron: '20 */6 * * *'
+  workflow_dispatch:
+    inputs:
+      limit:
+        description: 'Max candidates to enrich in this run (1-10)'
+        required: false
+        default: '6'
+
+concurrency:
+  group: watch-page-enrichment
+  cancel-in-progress: false
+
+jobs:
+  enrich:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Verify system Chrome
+        run: |
+          if [ -x /usr/bin/google-chrome ]; then
+            /usr/bin/google-chrome --version
+          else
+            npx playwright install chromium
+          fi
+
+      - name: Run watch page enrichment
+        env:
+          CHROME_PATH: /usr/bin/google-chrome
+          ENRICH_LIMIT: ${{ inputs.limit || '6' }}
+          MAX_ANON_PER_RUN: '4'
+          ENABLE_ANON_SYNTH: '1'
+          WP_ENDPOINT: ${{ secrets.TELEMETRY_ENDPOINT || secrets.WP_ENDPOINT }}
+          INGEST_KEY: ${{ secrets.TELEMETRY_SECRET || secrets.INGEST_KEY }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_API_KEYS: ${{ secrets.GEMINI_API_KEYS }}
+        run: node src/enrich_watch_pages.js
